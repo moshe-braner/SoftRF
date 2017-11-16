@@ -20,11 +20,14 @@
 #define WIFIHELPER_H
 
 #include <ESP8266WiFi.h>
+#include <WiFiUdp.h>
 
 #include "SoftRF.h"
 
 void WiFi_setup(void);
 void WiFi_loop(void);
 IPAddress WiFi_get_broadcast(void);
+
+extern WiFiUDP Uni_Udp;
 
 #endif /* WIFIHELPER_H */
