@@ -19,7 +19,7 @@
 #ifndef NMEAHELPER_H
 #define NMEAHELPER_H
 
-#include <ESP8266WiFi.h>
+#include "SoCHelper.h"
 #include "SoftRF.h"
 
 void NMEA_setup(void);
