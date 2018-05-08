@@ -21,6 +21,13 @@
 
 #include "SoftRF.h"
 
+enum
+{
+	BUZZER_VOLUME_FULL,
+	BUZZER_VOLUME_LOW,
+	BUZZER_OFF
+};
+
 void Sound_setup(void);
 #if 0
 void Sound_test(int var);
