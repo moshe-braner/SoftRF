@@ -26,6 +26,8 @@ byte SoC_setup()
   SoC = &ESP8266_ops;
 #elif defined(ESP32)
   SoC = &ESP32_ops;
+#elif defined(RASPBERRY_PI)
+  SoC = &RPi_ops;
 #else
 #error "This hardware platform is not supported!"
 #endif
