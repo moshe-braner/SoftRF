@@ -24,6 +24,10 @@
 #include <Arduino.h>
 #endif /* ARDUINO */
 
+#include <WiFi.h>
+#include <WebServer.h>
+#include <Update.h>
+
 /* Maximum of tracked flying objects is now SoC-specific constant */
 #define MAX_TRACKING_OBJECTS    8
 
@@ -37,6 +41,8 @@
 #define SOC_GPIO_PIN_MISO     19 /* TBD */
 #define SOC_GPIO_PIN_SCK      18 /* TBD */
 #define SOC_GPIO_PIN_SS       5  /* TBD */
+
+extern WebServer server;
 
 #endif /* PLATFORM_ESP32_H */
 

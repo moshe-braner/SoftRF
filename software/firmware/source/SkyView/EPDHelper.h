@@ -25,7 +25,7 @@
 
 #define EPD_EXPIRATION_TIME     5 /* seconds */
 
-bool EPD_setup();
+byte EPD_setup();
 void EPD_loop();
 
 extern GxEPD2_BW<GxEPD2_270, GxEPD2_270::HEIGHT> display;
