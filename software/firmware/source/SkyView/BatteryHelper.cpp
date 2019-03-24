@@ -35,6 +35,5 @@ float Battery_voltage()
 /* low battery voltage threshold */
 float Battery_threshold()
 {
-  return hw_info.model == SOFTRF_MODEL_PRIME_MK2 ?
-                          BATTERY_THRESHOLD_LIPO : BATTERY_THRESHOLD_NIMHX2;
+  return BATTERY_THRESHOLD_LIPO;
 }
