@@ -26,16 +26,10 @@
 #include "LEDHelper.h"
 #include "GNSSHelper.h"
 #include "RFHelper.h"
-#include "SoundHelper.h"
 #include "EEPROMHelper.h"
-#include "GDL90Helper.h"
-#include "NMEAHelper.h"
-#include "D1090Helper.h"
 #include "BaroHelper.h"
 #include "TrafficHelper.h"
-#include "MAVLinkHelper.h"
 #include "BatteryHelper.h"
-#include "JSONHelper.h"
 
 #include "EasyLink.h"
 #include "Protocol_UAT978.h"
@@ -48,16 +42,9 @@
 //#define DEBUG_UAT
 
 #define isValidFix()      isValidGNSSFix()
-#define isTimeToDisplay() (millis() - LEDTimeMarker    > 1000)
-#define isTimeToExport()  (millis() - ExportTimeMarker > 1000)
 
 EasyLink_RxPacket rxPacket;
 EasyLink myLink;
-
-#if defined(EXCLUDE_EEPROM)
-eeprom_t eeprom_block;
-settings_t *settings = &eeprom_block.field.settings;
-#endif /* EXCLUDE_EEPROM */
 
 ufo_t ThisAircraft;
 
@@ -71,9 +58,6 @@ hardware_info_t hw_info = {
   .display  = DISPLAY_NONE
 };
 
-unsigned long LEDTimeMarker    = 0;
-unsigned long ExportTimeMarker = 0;
-
 Stratux_frame_t LPUATRadio_frame = {
   .magic1     = STRATUX_UATRADIO_MAGIC_1,
   .magic2     = STRATUX_UATRADIO_MAGIC_2,
@@ -84,8 +68,6 @@ Stratux_frame_t LPUATRadio_frame = {
   .rssi       = 0,
   .timestamp  = 0UL,
 };
-
-struct uat_adsb_mdb mdb;
 
 #if defined(DEBUG_UAT)
 #include <xdc/std.h>
@@ -153,129 +135,6 @@ static void printUtilization()
     Serial.println(memStat.totalSize);
 }
 #endif /* DEBUG_UAT */
-
-void setup() {
-  hw_info.soc = SoC_setup(); // Has to be very first procedure in the execution order
-
-  Serial.begin(UAT_RECEIVER_BR, SERIAL_OUT_BITS);
-
-  EEPROM_setup();
-
-  switch (settings->mode)
-  {
-  case SOFTRF_MODE_BRIDGE:
-    Serial.begin(UAT_BOOT_BR, SERIAL_OUT_BITS);
-    break;
-  case SOFTRF_MODE_RECEIVER:
-  default:
-    Serial.begin(UAT_RECEIVER_BR, SERIAL_OUT_BITS);
-    break;
-  }
-
-  Serial.println();
-  Serial.print(F(SOFTRF_IDENT));
-  Serial.print(SoC->name);
-  Serial.print(F(" FW.REV: " SOFTRF_FIRMWARE_VERSION " DEV.ID: "));
-  Serial.println(String(SoC->getChipId(), HEX));
-  Serial.println(F("Copyright (C) 2015-2020 Linar Yusupov. All rights reserved."));
-  Serial.flush();
-
-  ThisAircraft.addr = SoC->getChipId() & 0x00FFFFFF;
-
-  hw_info.display = SoC->Display_setup();
-
-  switch (settings->mode)
-  {
-#if defined(ENABLE_OTHER_MODES)
-  case SOFTRF_MODE_BRIDGE:
-
-    hw_info.rf = RF_setup();
-
-#if defined(DEBUG_UAT)
-    Serial.print("SPI radio ID: ");
-    Serial.println(hw_info.rf);
-#endif
-
-    if (hw_info.rf != RF_IC_NONE) {
-
-      init_fec();
-
-      if (settings->rf_protocol == RF_PROTOCOL_LEGACY) {
-        hw_info.gnss = GNSS_setup();
-
-#if defined(DEBUG_UAT)
-        if (hw_info.gnss != GNSS_MODULE_NONE) {
-          settings->nmea_g   = true;
-          settings->nmea_out = NMEA_UART;
-        }
-#endif
-      }
-
-      Serial.print("Protocol: ");
-      Serial.println(
-        settings->rf_protocol == RF_PROTOCOL_LEGACY ? legacy_proto_desc.name :
-        settings->rf_protocol == RF_PROTOCOL_OGNTP  ? ogntp_proto_desc.name  :
-        settings->rf_protocol == RF_PROTOCOL_P3I    ? p3i_proto_desc.name    :
-        settings->rf_protocol == RF_PROTOCOL_FANET  ? fanet_proto_desc.name  :
-        "UNK"
-      );
-
-      Serial.print("GNSS: ");
-      Serial.println(GNSS_name[hw_info.gnss]);
-
-      Serial.println("Bridge mode.");
-      break;
-    } else {
-      settings->mode = SOFTRF_MODE_RECEIVER;
-    }
-
-  case SOFTRF_MODE_RECEIVER:
-#endif /* ENABLE_OTHER_MODES */
-
-  default:
-    Serial.println("Receiver mode.");
-    Serial.flush();
-    Serial.end();
-    Serial.begin(UAT_RECEIVER_BR, SERIAL_OUT_BITS);
-    break;
-  }
-
-  /*
-   * Display 'U' (UAT) on OLED for Rx only modes.
-   * Indicate Tx protocol otherwise (say, in 'bridge' mode)
-   */
-  ThisAircraft.protocol = settings->mode == SOFTRF_MODE_BRIDGE ?
-                          settings->rf_protocol : RF_PROTOCOL_ADSB_UAT ;
-
-  myLink.begin(EasyLink_Phy_Custom);
-  Serial.println("Listening...");
-
-  SoC->WDT_setup();
-}
-
-void loop() {
-    switch (settings->mode)
-    {
-#if defined(ENABLE_OTHER_MODES)
-    case SOFTRF_MODE_BRIDGE:
-      bridge();
-      break;
-    case SOFTRF_MODE_RECEIVER:
-    default:
-      receiver();
-      break;
-#endif /* ENABLE_OTHER_MODES */
-    }
-
-  // Show status info on tiny OLED display
-  SoC->Display_loop();
-
-  SoC->loop();
-
-  Battery_loop();
-
-  yield();
-}
 
 static bool UAT_Receive_Sync()
 {
@@ -356,28 +215,80 @@ static bool UAT_Receive_Async()
 
 #define UAT_Receive UAT_Receive_Async
 
-void receiver()
-{
-  bool success = UAT_Receive();
+void setup() {
+  hw_info.soc = SoC_setup(); // Has to be very first procedure in the execution order
 
-  if (success) {
-    /*
-     * If SoftRF-LoRa radio is not found -
-     * fallback to Stratux LowPower UAT radio compatible
-     * data output
-     */
-    LPUATRadio_frame.timestamp = now();
-    LPUATRadio_frame.rssi = rxPacket.rssi;
-    LPUATRadio_frame.msgLen = rxPacket.len;
+  Serial.begin(UAT_BOOT_BR, SERIAL_OUT_BITS);
 
-    memcpy(LPUATRadio_frame.data, rxPacket.payload, rxPacket.len);
+  EEPROM_setup();
 
-    Serial.write((uint8_t *) &LPUATRadio_frame, sizeof(LPUATRadio_frame));
+  settings->mode = SOFTRF_MODE_BRIDGE;
+
+  Serial.println();
+  Serial.print(F(SOFTRF_IDENT));
+  Serial.print(SoC->name);
+  Serial.print(F(" FW.REV: " SOFTRF_FIRMWARE_VERSION " DEV.ID: "));
+  Serial.println(String(SoC->getChipId(), HEX));
+  Serial.println(F("Copyright (C) 2015-2020 Linar Yusupov. All rights reserved."));
+  Serial.flush();
+
+  ThisAircraft.addr = SoC->getChipId() & 0x00FFFFFF;
+
+  hw_info.display = SoC->Display_setup();
+
+  hw_info.rf = RF_setup();
+
+#if defined(DEBUG_UAT)
+  Serial.print("SPI radio ID: ");
+  Serial.println(hw_info.rf);
+#endif
+
+  if (hw_info.rf != RF_IC_NONE) {
+
+    init_fec();
+
+    if (settings->rf_protocol == RF_PROTOCOL_LEGACY) {
+      hw_info.gnss = GNSS_setup();
+
+#if defined(DEBUG_UAT)
+      if (hw_info.gnss != GNSS_MODULE_NONE) {
+        settings->nmea_g   = true;
+        settings->nmea_out = NMEA_UART;
+      }
+#endif
+    }
+
+    Serial.print("Protocol: ");
+    Serial.println(
+      settings->rf_protocol == RF_PROTOCOL_LEGACY ? legacy_proto_desc.name :
+      settings->rf_protocol == RF_PROTOCOL_OGNTP  ? ogntp_proto_desc.name  :
+      settings->rf_protocol == RF_PROTOCOL_P3I    ? p3i_proto_desc.name    :
+      settings->rf_protocol == RF_PROTOCOL_FANET  ? fanet_proto_desc.name  :
+      "UNK"
+    );
+
+    Serial.print("GNSS: ");
+    Serial.println(GNSS_name[hw_info.gnss]);
   }
+
+  Battery_setup();
+
+  /*
+   * Display 'U' (UAT) on OLED for Rx only modes.
+   * Indicate Tx protocol otherwise
+   */
+  ThisAircraft.protocol = settings->rf_protocol;
+
+  Serial.println("Bridge mode.");
+
+  myLink.begin(EasyLink_Phy_Custom);
+  Serial.println("Listening...");
+
+  SoC->WDT_setup();
 }
 
-void bridge()
-{
+void loop() {
+
   RF_loop();
 
   if (settings->rf_protocol == RF_PROTOCOL_LEGACY) {
@@ -433,135 +344,22 @@ void bridge()
 #endif
     }
   }
-}
 
-void normal()
-{
-  bool success;
+  // Show status info on tiny OLED display
+  SoC->Display_loop();
 
-  Baro_loop();
+  SoC->loop();
 
-  PickGNSSFix();
+  Battery_loop();
 
-  GNSSTimeSync();
-
-  ThisAircraft.timestamp = now();
-
-  if (isValidGNSSFix()) {
-    ThisAircraft.latitude = gnss.location.lat();
-    ThisAircraft.longitude = gnss.location.lng();
-    ThisAircraft.altitude = gnss.altitude.meters();
-    ThisAircraft.course = gnss.course.deg();
-    ThisAircraft.speed = gnss.speed.knots();
-    ThisAircraft.hdop = (uint16_t) gnss.hdop.value();
-    ThisAircraft.geoid_separation = gnss.separation.meters();
-  }
-
-#if !defined(EXCLUDE_EGM96)
-    /*
-     * When geoidal separation is zero or not available - use approx. EGM96 value
-     */
-    if (ThisAircraft.geoid_separation == 0.0) {
-      ThisAircraft.geoid_separation = (float) LookupSeparation(
-                                                ThisAircraft.latitude,
-                                                ThisAircraft.longitude
-                                              );
-      /* we can assume the GPS unit is giving ellipsoid height */
-      ThisAircraft.altitude -= ThisAircraft.geoid_separation;
-    }
-#endif /* EXCLUDE_EGM96 */
-
-  success = UAT_Receive();
-
-  if (success) {
-    int rs_errors;
-    ThisAircraft.timestamp = now();
-
-    int frame_type = correct_adsb_frame(rxPacket.payload, &rs_errors);
-
-    if (frame_type != -1 &&
-        uat978_decode((void *) rxPacket.payload, &ThisAircraft, &fo) ) {
-
-#if defined(DEBUG_UAT)
-      Serial.print(fo.addr, HEX);
-      Serial.print(',');
-      Serial.print(fo.aircraft_type, HEX);
-      Serial.print(',');
-      Serial.print(fo.latitude, 6);
-      Serial.print(',');
-      Serial.print(fo.longitude, 6);
-      Serial.print(',');
-      Serial.print(fo.altitude);
-      Serial.print(',');
-      Serial.print(fo.speed);
-      Serial.print(',');
-      Serial.print(fo.course);
-      Serial.print(',');
-      Serial.print(fo.vs);
-      Serial.println();
-      Serial.flush();
-#endif
-
-      fo.rssi = rxPacket.rssi;
-
-      for (int i=0; i < MAX_TRACKING_OBJECTS; i++) {
-
-        if (Container[i].addr == fo.addr) {
-          Container[i] = fo;
-          Traffic_Update(i);
-          break;
-        } else {
-          if (now() - Container[i].timestamp > ENTRY_EXPIRATION_TIME) {
-            Container[i] = fo;
-            Traffic_Update(i);
-            break;
-          }
-        }
-      }
-
-    } else {
-#if defined(DEBUG_UAT)
-      Serial.println("FEC error");
-#endif
-    }
-  }
-
-  if (isValidGNSSFix()) {
-    Traffic_loop();
-  }
-
-  if (isTimeToDisplay()) {
-    if (isValidGNSSFix()) {
-      LED_DisplayTraffic();
-    } else {
-      LED_Clear();
-    }
-    LEDTimeMarker = millis();
-  }
-
-  if (isTimeToExport()) {
-    NMEA_Export();
-    GDL90_Export();
-#if !defined(EXCLUDE_D1090)
-    D1090_Export();
-#endif
-    ExportTimeMarker = millis();
-  }
-
-  NMEA_loop();
-
-  ClearExpired();
+  yield();
 }
 
 void shutdown(const char *msg)
 {
   SoC->WDT_fini();
 
-  SoC->swSer_enableRx(false);
-
-  NMEA_fini();
-
-  if (settings->mode != SOFTRF_MODE_UAV) {
+  if (settings->rf_protocol == RF_PROTOCOL_LEGACY) {
     GNSS_fini();
   }
 
