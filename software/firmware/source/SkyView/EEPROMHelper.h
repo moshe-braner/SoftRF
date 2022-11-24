@@ -1,6 +1,6 @@
 /*
  * EEPROMHelper.h
- * Copyright (C) 2019-2021 Linar Yusupov
+ * Copyright (C) 2019-2022 Linar Yusupov
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -25,17 +25,20 @@
 
 
 #define SKYVIEW_EEPROM_MAGIC   0xABBAFACE
-#define SKYVIEW_EEPROM_VERSION 0x0000001C
+#define SKYVIEW_EEPROM_VERSION 0x00000BA1
 
 typedef struct Settings {
-    uint8_t  adapter;
 
+    uint8_t  adapter;
     uint8_t  connection:4;
     uint8_t  units:2;
     uint8_t  zoom:2;
 
     uint8_t  protocol;
     uint8_t  baudrate;
+    uint8_t  power_save:4;
+    uint8_t  resvd2;
+
     char     server  [18];
     char     key     [18];
 
@@ -47,20 +50,16 @@ typedef struct Settings {
     uint8_t  vmode:2;
     uint8_t  voice:3;
     uint8_t  aghost:3;
-
     uint8_t  filter:4;
-    uint8_t  power_save:4;
 
     uint32_t team;
 
-    uint8_t  resvd2;
     uint8_t  resvd3;
     uint8_t  resvd4;
     uint8_t  resvd5;
     uint8_t  resvd6;
     uint8_t  resvd7;
     uint8_t  resvd8;
-    uint8_t  resvd9;
 } settings_t;
 
 typedef struct EEPROM_S {

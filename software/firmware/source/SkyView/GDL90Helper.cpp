@@ -1,6 +1,6 @@
 /*
  * GDL90Helper.cpp
- * Copyright (C) 2019-2021 Linar Yusupov
+ * Copyright (C) 2019-2022 Linar Yusupov
  *
  *
  * This program is free software: you can redistribute it and/or modify
@@ -144,7 +144,7 @@ static void GDL90_Parse_Character(char c)
         fo.longitude   = gdl_traffic.longitude;
         fo.altitude    = gdl_traffic.altitude  / _GPS_FEET_PER_METER;
 
-        fo.AlarmLevel  = gdl_traffic.trafficAlertStatus == TRAFFIC_ALERT ?
+        fo.alarm_level = gdl_traffic.trafficAlertStatus == TRAFFIC_ALERT ?
                                             ALARM_LEVEL_LOW : ALARM_LEVEL_NONE;
         fo.Track       = gdl_traffic.trackOrHeading;           // degrees
         fo.ClimbRate   = gdl_traffic.verticalVelocity/ (_GPS_FEET_PER_METER * 60.0);
@@ -189,7 +189,7 @@ static void GDL90_Parse_Character(char c)
           ThisAircraft.altitude  = geo_altitude.ownshipGeoAltitude / _GPS_FEET_PER_METER;
         }
 
-        ThisAircraft.AlarmLevel  = ownship.trafficAlertStatus == TRAFFIC_ALERT ?
+        ThisAircraft.alarm_level = ownship.trafficAlertStatus == TRAFFIC_ALERT ?
                                             ALARM_LEVEL_LOW : ALARM_LEVEL_NONE;
         ThisAircraft.Track       = ownship.trackOrHeading;           // degrees
         ThisAircraft.ClimbRate   = ownship.verticalVelocity/ (_GPS_FEET_PER_METER * 60.0);

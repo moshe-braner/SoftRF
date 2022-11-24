@@ -1,6 +1,6 @@
 /*
  * NMEAHelper.h
- * Copyright (C) 2019-2021 Linar Yusupov
+ * Copyright (C) 2019-2022 Linar Yusupov
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -96,7 +96,7 @@ typedef struct nmea_status_struct {
     int8_t    TX;
     int8_t    GPS;
     int8_t    Power;
-    int8_t    AlarmLevel;
+    int8_t    alarm_level;
     int16_t   RelativeBearing;
     uint8_t   AlarmType;
     int16_t   RelativeVertical;
