@@ -3581,7 +3581,7 @@ static void nRF52_Button_setup()
   // level events.
   ButtonConfig* ModeButtonConfig = button_1.getButtonConfig();
   ModeButtonConfig->setEventHandler(handleEvent);
-  //ModeButtonConfig->setFeature(ButtonConfig::kFeatureClick);      // <<< why is this line skipped?
+  ModeButtonConfig->setFeature(ButtonConfig::kFeatureClick);
   ModeButtonConfig->setFeature(ButtonConfig::kFeatureDoubleClick);
   ModeButtonConfig->setFeature(ButtonConfig::kFeatureLongPress);
   ModeButtonConfig->setFeature(ButtonConfig::kFeatureSuppressAfterClick);
