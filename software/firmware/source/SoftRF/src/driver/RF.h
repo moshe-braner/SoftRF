@@ -24,10 +24,12 @@
 #include "../system/SoC.h"
 
 #include <lib_crc.h>
-#include <protocol.h>
-#include <freqplan.h>
+
+#include <RadioLib.h>
 
 #include "GNSS.h"
+#include "../protocol/radio/protocol.h"
+#include "../protocol/radio/freqplan.h"
 #include "../protocol/radio/Legacy.h"
 #include "../protocol/radio/OGNTP.h"
 #include "../protocol/radio/ADSL.h"
@@ -100,39 +102,43 @@ static const int NUM_DIO = 3;
 #define u1_t uint8_t
 #define u2_t uint16_t
 
-struct lmic_pinmap {
+struct radio_pinmap {
+    u1_t sck;
+    u1_t mosi;
+    u1_t miso;
     u1_t nss;
-
-    // Written HIGH in TX mode, LOW otherwise.
-    // Typically used with a single RXTX switch pin.
-    u1_t txe;
-    // Written HIGH in RX mode, LOW otherwise.
-    // Typicaly used with separate RX/TX pins, to allow switching off
-    // the antenna switch completely.
-    u1_t rxe;
-
     u1_t rst;
-    u1_t dio[NUM_DIO];
+    u1_t irq;
+    u1_t irq_sx1276;   // on T-Beam (& old T-Echo) differs from sx1262/LR2021
     u1_t busy;
-    u1_t tcxo;
+    u1_t irq_dio;      // DIO number within the radio chip
+    RadioLibTCXOVoltage_t Vtcxo;    // code for TCXO voltage (or none)
 };
 
-// Use this for any unused pins.
-const u1_t LMIC_UNUSED_PIN = 0xff;
-
-extern lmic_pinmap lmic_pins;
+extern radio_pinmap radio_pins;
+extern radio_pinmap radio2_pins;
 
 typedef struct rfchip_ops_struct {
   byte type;
   const char name[8];
-  //bool (*probe)();         // called directly instead, during RF_setup
+  //bool (*probe)();
+  // - probe() called directly instead, during RF_setup
+  // setup() is now a single function for all radio types
   //void (*setup)(const rf_proto_desc_t*, bool);
-    // - can keep out of here if only called from receive() and transmit()
-  void (*setfreq)(uint32_t);
-  uint8_t (*receive)(uint8_t *packet);
-  int16_t (*transmit)(uint8_t *packet, size_t length);
-  void (*shutdown)();
+  // but RadioLib's begin() is specific to the radio type
+  int16_t (*begin)(const rf_proto_desc_t *rf_protocol);
+  // these can be called via the physical layer:
+  //void (*setfreq)(uint32_t);
+  //uint8_t (*receive)(uint8_t *packet);
+  //int16_t (*transmit)(uint8_t *packet, size_t length);
+  //void (*shutdown)();
 } rfchip_ops_t;
+
+// these now use the physical layer:
+void    rf_chip_setfreq(uint32_t);
+uint8_t rf_chip_receive(uint8_t *packet);
+int16_t rf_chip_transmit(uint8_t *packet, size_t length);
+void    rf_chip_shutdown();
 
 typedef struct Slot_descr_struct {
   uint16_t begin;
@@ -151,16 +157,11 @@ typedef struct Slots_descr_struct {
   uint8_t       current;
 } Slots_descr_t;
 
-String Bin2Hex(byte *, size_t);
 uint8_t parity(uint32_t);
 
-// called directly during RF_setup
-//bool lr1276_probe();
-//bool lr1262_probe();
-//bool lr1110_probe();
-//bool lr1121_probe();
-bool rf_chips_probe();
+void reserve_radio2_pins();
 
+bool   rf_chips_probe();
 byte    RF_setup(void);
 void    RF_SetChannel(void);
 void    RF_loop(void);
@@ -182,21 +183,24 @@ extern uint32_t TxEndMarker;
 //extern time_t RF_time;
 extern uint32_t RF_time;
 extern uint8_t RF_current_slot;
+extern uint8_t current_RX_protocol;
 extern uint8_t current_TX_protocol;
 extern uint8_t dual_protocol;
 extern const rf_proto_desc_t  *curr_rx_protocol_ptr;
 extern const rf_proto_desc_t  *curr_tx_protocol_ptr;
-
-//extern float Vtcxo;
+extern uint32_t current_frequency;
 
 extern const rfchip_ops_t *rf_chip;
 extern bool use_hardware_manchester;
 extern int8_t tx_power;
 extern bool receive_active;
 extern volatile bool receive_complete;
-extern bool RF_SX12XX_RST_is_connected;
 extern size_t (*protocol_encode)(void *, container_t *);
 extern bool (*protocol_decode)(void *, container_t *, ufo_t *);
+
+extern bool (*add_on_radio_decode)(void *, container_t *, ufo_t *);
+extern const rf_proto_desc_t  *add_on_radio_rx_protocol_ptr;
+extern bool RF_last_from_add_on_radio;
 
 extern const char *Protocol_ID[];
 extern const char *dual_protocol_lbl[];
@@ -211,6 +215,9 @@ extern uint32_t tx_packets_counter;
 extern uint32_t adsb_packets_counter;
 extern uint32_t fanet_packets_counter;
 extern uint32_t receive_cb_count;
+extern int32_t avg_freq_err;
+
+extern uint8_t opt_df17;
 
 /* #define TIMETEST */
 #ifdef TIMETEST

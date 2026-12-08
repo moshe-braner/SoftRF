@@ -27,6 +27,7 @@
 
 #include "RF.h"
 #include "../system/SoC.h"
+#include "../system/Time.h"
 #include "../driver/Battery.h"
 #include "Settings.h"
 
@@ -36,64 +37,131 @@
 #define RadioSPI        SPI
 #endif
 
-static Module *mod;
+radio_pinmap radio_pins = {
+    .sck  = SOC_UNUSED_PIN,
+    .mosi = SOC_UNUSED_PIN,
+    .miso = SOC_UNUSED_PIN,
+    .nss  = SOC_UNUSED_PIN,
+    .rst  = SOC_UNUSED_PIN,
+    .irq  = SOC_UNUSED_PIN,
+    .irq_sx1276 = SOC_UNUSED_PIN,
+    .busy = SOC_UNUSED_PIN,
+    .irq_dio = 11,                  // this is the LR2021 DIO, not the ESP32 GPIO
+    .Vtcxo = RadioLibTCXOVoltage_t::Voltage1V6
+};
 
-float Vtcxo = 1.6;   // safe default?
+radio_pinmap radio2_pins = {
+    .sck  = SOC_UNUSED_PIN,   // only used if add-on radio is on a separate SPI bus
+    .mosi = SOC_UNUSED_PIN,
+    .miso = SOC_UNUSED_PIN,
+    .nss  = SOC_UNUSED_PIN,
+    .rst  = SOC_UNUSED_PIN,
+    .irq  = SOC_UNUSED_PIN,
+    .irq_sx1276 = SOC_UNUSED_PIN,
+    .busy = SOC_UNUSED_PIN,
+    .irq_dio = 11,                                 // default for LR2021
+    .Vtcxo = RadioLibTCXOVoltage_t::VoltageNone    // Core2021 with no TCXO
+};
+
+static Module *mod;
+static PhysicalLayer* phy = NULL;
 
 bool use_hardware_manchester = false;
 const rf_proto_desc_t *prev_protocol = NULL;
-//uint32_t radio_setup_time = 0;
+uint32_t prev_frequency = 0;
+int32_t avg_freq_err = 0;
+uint32_t radio_setup_time = 0;
 bool receive_active = false;
 volatile bool receive_complete = false;
 uint32_t receive_cb_count = 0;
+uint32_t count1090 = 0;
 static bool transmit_complete = false;
-static float cur_freq = 868.2;
 static size_t pkt_size;
 
+#if defined(ADD_ON_RADIO)
+SPIClass Radio2SPI = SPIClass(HSPI);  // for a separate SPI bus for the add-on radio
+static Module *mod2;
+static PhysicalLayer* phy2 = NULL;
+const rf_proto_desc_t *add_on_prev_protocol = NULL;
+bool receive2_active = false;
+bool main_radio_was_reset = false;
+volatile bool receive2_complete = false;
+static size_t pkt_size2 = 14;   // pre-set for ADS-B
+#endif
+
+static ConfigLoRa_t LORAcfg;
+static ConfigFSK_t FSKcfg;
+#if defined(INCLUDE_LR2021)
+static ConfigOOK_t OOKcfg;
+#endif
+
 // FLR, OGNTP & ADSL (MDR) share modulation, skip some radio re-config:
-static float   cached_br = 0.0;
-static float   cached_fdev = 0.0;
-static float   cached_bw = 0.0;
-static uint8_t cached_pre = 0;
-static int8_t  cached_pwr = 0;
+static uint32_t cached_br     = 0;
+static uint32_t cached_fdev   = 0;
+static uint32_t cached_bw     = 0;
+static uint16_t cached_pre_tx = 0;
+static uint16_t cached_pre_rx = 0;
+static int8_t   cached_pwr    = 99;
 
-static uint32_t rssi_timer;
-static uint8_t rssi_period;
-static uint8_t rssi_sample = 0;
-
+// this function is called when a complete packet
+// is received by the module
+// IMPORTANT: this function MUST be 'void' type
+//            and MUST NOT have any arguments!
+#if defined(ESP32)
+  ICACHE_RAM_ATTR
+#endif
 void receive_handler(void) {
   receive_complete = true;
 }
+#if defined(ADD_ON_RADIO)
+#if defined(ESP32)
+  ICACHE_RAM_ATTR
+#endif
+void receive2_handler(void) {
+  receive2_complete = true;
+}
+#endif
 
 #if defined(INCLUDE_SX127X)
 
 SX1276  *radio_sx1276;
 static bool sx1276_probe(void);
-static int16_t sx1276_setup(const rf_proto_desc_t*, bool);
-static void sx1276_setfreq(uint32_t);
-static uint8_t sx1276_receive(uint8_t *packet);
-static int16_t sx1276_transmit(uint8_t *packet, size_t length);
-static void sx1276_shutdown(void);
+static int16_t sx1276_begin(const rf_proto_desc_t *protocol_ptr);
+
 const rfchip_ops_t sx1276_ops = {
   RF_IC_SX1276,
   "SX127x",
-  //sx1276_probe,
-  //sx1276_setup,
-  sx1276_setfreq,
-  sx1276_receive,
-  sx1276_transmit,
-  sx1276_shutdown
+  sx1276_begin
 };
 
 bool sx1276_probe()
 {
-  uint32_t irq  = (lmic_pins.dio[0] == LMIC_UNUSED_PIN) ? RADIOLIB_NC : lmic_pins.dio[0];
-  uint32_t busy = (lmic_pins.busy   == LMIC_UNUSED_PIN) ? RADIOLIB_NC : lmic_pins.busy;
-  mod = new Module(lmic_pins.nss, irq, lmic_pins.rst, busy, RadioSPI);
+  // on the sx1276 the IRQ is done via DIO0 not DIO1
+  // these are different pins on the T-Beam's main board
+  Serial.print("probing for sx1276 on CS=");
+  Serial.print(radio_pins.nss);
+  Serial.print(" IRQ=");
+  Serial.print(radio_pins.irq_sx1276);
+  Serial.print(" RST=");
+  Serial.print(radio_pins.rst);
+  Serial.print(" BUSY=");
+  Serial.println(radio_pins.busy);
+  mod = new Module(radio_pins.nss, radio_pins.irq_sx1276, radio_pins.rst, radio_pins.busy, RadioSPI);
   radio_sx1276 = new SX1276(mod);
-  float freq = 0.000001f * (float) RF_FreqPlan.getChanFrequency(0);
-  int state = radio_sx1276->beginFSK(freq);
-  (void)radio_sx1276->setCRC(false);
+  FSKcfg.frequency = RF_FreqPlan.getChanFrequency(0);
+  FSKcfg.bitRate = 38400;
+  FSKcfg.frequencyDeviation = 12500;
+  FSKcfg.receiverBandwidth = 125000;
+  FSKcfg.power = 10;
+  FSKcfg.preambleLength = 16;
+#if defined(ADD_ON_RADIO)
+  if (main_radio_was_reset)
+      radio_sx1276->warmStart = RADIOLIB_BEGIN_WARM;
+  else
+#endif
+      radio_sx1276->warmStart = RADIOLIB_BEGIN_COLD;
+  int state = radio_sx1276->beginFSK(FSKcfg);
+  (void)radio_sx1276->setCRC(0);
   if (state == RADIOLIB_ERR_NONE) {
     //Serial.println(F("Found sx1276"));
   } else {
@@ -106,468 +174,34 @@ bool sx1276_probe()
   return true;
 }
 
-static void sx1276_setfreq(uint32_t ifreq)
+static int16_t sx1276_begin(const rf_proto_desc_t *protocol_ptr)
 {
-    if (receive_active) {
-      (void) radio_sx1276->finishReceive();
-      //(void) radio_sx1276->standby();
-      receive_active = false;
-    }
+  int16_t rl_state;
 
-    cur_freq = 0.000001f * (float) ifreq;
-    int rl_state = radio_sx1276->setFrequency(cur_freq);
-#if RADIOLIB_DEBUG_BASIC
-    if (rl_state == RADIOLIB_ERR_INVALID_FREQUENCY) {
-      Serial.println(F("[sx1276] Selected frequency is invalid for this module!"));
-      return;
-    }
-#endif
-    // will also re-set the frequency to the stashed cur_freq in begin() in sx1276_setup()
-}
-
-static int16_t sx1276_setup(const rf_proto_desc_t *rf_protocol, bool tx)
-{
-  static bool prev_tx = false;
-  uint16_t rl_state;
-
-  if (receive_active) {
-      //rl_state = radio_sx1276->standby();
-      rl_state = radio_sx1276->finishReceive();   // does a standby() and clearIrqFlags()
-      if (rl_state != RADIOLIB_ERR_NONE) {
-          Serial.println(F("[sx1276] standby() error!"));
-          return rl_state;
-      }
-      receive_active = false;
-  }
-
-  pkt_size = rf_protocol->payload_offset + rf_protocol->payload_size +
-                      rf_protocol->crc_size;
-
-  if (rf_protocol->whitening == RF_WHITENING_MANCHESTER && ! use_hardware_manchester)
-      pkt_size += pkt_size;
-
-  if (pkt_size > RADIOLIB_MAX_DATA_LENGTH)
-      pkt_size = RADIOLIB_MAX_DATA_LENGTH;
-
-  // once in a while do a complete re-setup of the radio in case it's in a bad state
-  bool fast = true;
-/*
-  if (millis() > radio_setup_time + 109000) {
-Serial.println("Re-setting-up radio");
-      prev_protocol = NULL;
-      fast = false;
-      radio_setup_time = millis();
-  }
-*/
-
-  bool prev_lora = (prev_protocol != NULL && prev_protocol->modulation_type == RF_MODULATION_TYPE_LORA);
-  bool prev_fsk  = (prev_protocol != NULL && prev_protocol->modulation_type == RF_MODULATION_TYPE_2FSK);
-
-  if (rf_protocol == prev_protocol) {
-    // if only frequency changed, that was done by set_protocol_for_slot()
-    //   (indirectly) calling rf_chip->setfreq()
-    if (tx == prev_tx)
-        return RADIOLIB_ERR_NONE;
-    // same protocol but tx changed, only need to change sync word if FSK
-    if (rf_protocol->syncword_skip != 0) {
-      uint8_t *syncword = (uint8_t *) rf_protocol->syncword;
-      uint8_t syncword_size = rf_protocol->syncword_size;
-      if (tx == false) {   // for rx skip some leading sync bytes
-          syncword += rf_protocol->syncword_skip;
-          syncword_size -= rf_protocol->syncword_skip;
-      }
-      rl_state = radio_sx1276->setSyncWord(syncword, (size_t) syncword_size);
-      // rumor has it that setSyncWord() clobbers the packet size setting?
-      //rl_state = radio_sx1276->fixedPacketLengthMode(pkt_size);
-    }
-    prev_tx = tx;
-    return RADIOLIB_ERR_NONE;
-  }
-
-  prev_protocol = NULL;   // will be set later
-  prev_tx = tx;
-
-  float br, bw, fdev;
-  //uint32_t t0, t1, t2;
-
-  switch (rf_protocol->modulation_type)
+  switch (protocol_ptr->modulation_type)
   {
   case RF_MODULATION_TYPE_LORA:
-
-    switch (RF_FreqPlan.Bandwidth)
-    {
-    case RF_RX_BANDWIDTH_SS_125KHZ:
-      bw = 250.0f; /* BW_250 */
-      break;
-    case RF_RX_BANDWIDTH_SS_250KHZ:
-      bw = 500.0f; /* BW_500 */
-      break;
-    case RF_RX_BANDWIDTH_SS_62KHZ:
-      bw = 125.0f; /* BW_125 */
-      break;
-    //case RF_RX_BANDWIDTH_SS_125KHZ:
-    default:
-      bw = 250.0f; /* BW_250 */
-      break;
-    }
-    //rl_state = radio_sx1276->setBandwidth(bw);
-
-#if 0
-    //switch (rf_protocol->type)
-    {
-    //case RF_PROTOCOL_FANET:
-    //default:
-      rl_state = radio_sx1276->setSpreadingFactor(7); /* SF_7 */
-      rl_state = radio_sx1276->setCodingRate(5);      /* CR_5 */
-      //break;
-    }
-#endif
-
-    if (! prev_lora) {        // need to switch to LORA (FANET)
-
-if (settings->debug_flags & DEBUG_DEEPER2) {
-Serial.printf("begin(LORA) freq=%.2f, bw=%.1f, syncword=%X, power=%d\r\n",
-cur_freq, bw, rf_protocol->syncword[0], tx_power);
-}
-//t0 = millis();
-  //rl_state = radio_sx1276->begin(cur_freq, bw, (uint8_t) 7, (uint8_t) 5, rf_protocol->syncword[0], tx_power, 8, 0);
-  //rl_state = radio_sx1276->begin(cur_freq, bw, 7, 5, rf_protocol->syncword[0], tx_power, 12, 0);
-  //use the "fast" version of begin() that skips the chip reset and probe:
-    rl_state = radio_sx1276->begin(cur_freq, bw, 7, 5, rf_protocol->syncword[0], tx_power, 8, 0, fast);
-//t1 = millis();
-    //delay(1);
-#if RADIOLIB_DEBUG_BASIC
-    if (rl_state == RADIOLIB_ERR_INVALID_BANDWIDTH) {
-      Serial.println(F("[sx1276] Selected bandwidth is invalid for this module!"));
-      return rl_state;
-    } else if (rl_state != RADIOLIB_ERR_NONE) {
-      Serial.println(F("[sx1276] LORA begin() error!"));
-      //prev_protocol = NULL;
-      return rl_state;
-    }
-#endif
-// >>> Pawel just calls setActiveModem(RADIOLIB_SX127X_LORA);
-
-        //rl_state = radio_sx1276->invertIQ(false);         // already done by begin()
-        rl_state = radio_sx1276->explicitHeader();
-        rl_state = radio_sx1276->setCRC(true);              // this is what Pawel calls
-
-    } else {   // already set up for LORA, don't call begin()
-
-//t1 = t0 = millis();
-
-        // frequency was set by set_protocol_for_slot() calling RF_chip_channel()
-        // but call again to be sure?
-        //rl_state = radio_sx1276->setFrequency(cur_freq);
-
-        // these also did not change so no need to re-do:
-        //rl_state = radio_sx1276->setBandwidth(bw);
-        //rl_state = radio_sx1276->setSpreadingFactor((uint8_t) 7); /* SF_7 */
-        //rl_state = radio_sx1276->setCodingRate((uint8_t) 5);      /* CR_5 */
-        //rl_state = radio_sx1276->setPreambleLength((size_t) 8);  // Pawel uses 5
-        //rl_state = radio_sx1276->setSyncWord((uint8_t) rf_protocol->syncword[0]);
-        //rl_state = radio_sx1276->invertIQ(false);
-        //rl_state = radio_sx1276->explicitHeader();   // Vlad says to do this every time
-        //rl_state = radio_sx1276->setCRC(true);
-
-    }  // end of if(! prev_lora)
-
-//t2 = millis();
-//if (settings->debug_flags & DEBUG_DEEPER2)
-//Serial.printf("begin(LORA) %d + %d ms\r\n", t1-t0, t2-t1);
-
+    rl_state = radio_sx1276->begin(LORAcfg);
+    if (rl_state != RADIOLIB_ERR_NONE)
+    rl_state = radio_sx1276->explicitHeader();    // <<< not in physical layer
+    //radio_sx1276->setCrcFiltering(false);       // <<< this function is only for LORA (?), only in sx127x
+              // <<< may or may not need to restore this for compatibility with later radio types?
     break;
-
-  case RF_MODULATION_TYPE_2FSK:
-  case RF_MODULATION_TYPE_PPM: /* TBD */
+  //case RF_MODULATION_TYPE_2FSK:
   default:
-
-    //rl_state = radio_sx1276->setModem(RADIOLIB_MODEM_FSK);
-    // - setModem() for the sx1276 does an implicit begin()!
-    // - so first compute needed parameters, then call begin():
-
-    switch (rf_protocol->bitrate)
-    {
-    case RF_BITRATE_38400:
-      br = 38.4f;
-      break;
-    //case RF_BITRATE_100KBPS:
-    default:
-      br = 100.0f;
-      break;
-    }
-    //rl_state = radio_sx1276->setBitRate(br);
-
-    switch (rf_protocol->deviation)
-    {
-    case RF_FREQUENCY_DEVIATION_12_5KHZ:   // for PAW = ADS-L LDR
-      fdev = 12.5f;
-      break;
-    //case RF_FREQUENCY_DEVIATION_25KHZ:
-    //  fdev = 25.0f;
-    //  break;
-    //case RF_FREQUENCY_DEVIATION_50KHZ:
-    default:
-      fdev = 50.0f;
-      break;
-    }
-    //rl_state = radio_sx1276->setFrequencyDeviation(fdev);
-
-    switch (rf_protocol->bandwidth)
-    {
-    case RF_RX_BANDWIDTH_SS_125KHZ:
-      //bw = 250.0f;   // was 234.3f;
-      bw = 125.0f;     // the RadioLib sx1276 code seems to take it single-sided
-      break;
-    case RF_RX_BANDWIDTH_SS_50KHZ:   // for PAW = ADS-L LDR
-      bw = 50.0f;     // was 117.3f;
-      break;
-    //case RF_RX_BANDWIDTH_SS_25KHZ:
-    //  bw = 25.0f;   // was 58.6f;
-    //  break;
-    case RF_RX_BANDWIDTH_SS_62KHZ:
-      bw = 62.5f;  // was 156.2f;
-      break;
-    case RF_RX_BANDWIDTH_SS_166KHZ:
-      bw = 166.7f;
-      break;
-    //case RF_RX_BANDWIDTH_SS_250KHZ:
-    //case RF_RX_BANDWIDTH_SS_200KHZ:
-    //  bw = 250.0f;
-    //  break;
-    //case RF_RX_BANDWIDTH_SS_100KHZ:
-    default:
-      bw = 100.0f;     // was 234.3f;
-      break;
-    }
-    //rl_state = radio_sx1276->setRxBandwidth(bw);
-
-    uint16_t preamble = ((uint16_t)(rf_protocol->preamble_size) << 3);
-
-    //rl_state = radio_sx1276->setPreambleLength(rf_protocol->preamble_size * 8);
-
-//t1 = t0 = millis();
-    if (! prev_fsk) {        // need to switch to FSK
-
-      //rl_state = radio_sx1276->beginFSK(cur_freq, br, fdev, bw, tx_power, preamble, false);
-      //use the "fast" version of begin() that skips the chip reset and probe:
-      rl_state = radio_sx1276->beginFSK(cur_freq, br, fdev, bw, tx_power, preamble, false, fast);
-//t1 = millis();
-    //delay(1);
-#if RADIOLIB_DEBUG_BASIC
-  if (rl_state == RADIOLIB_ERR_INVALID_BIT_RATE) {
-    Serial.println(F("[sx1276] Selected bit rate is invalid for this module!"));
-    return rl_state;
-  } else if (rl_state == RADIOLIB_ERR_INVALID_FREQUENCY_DEVIATION) {
-    Serial.println(F("[sx1276] Selected frequency deviation is invalid for this module!"));
-    return rl_state;
-  } else if (rl_state != RADIOLIB_ERR_NONE) {
-    Serial.println(F("[sx1276] FSK begin() error!"));
-    //prev_protocol = NULL;
-    return rl_state;
-  }
-#endif
-
-    } else {    // already set up for FSK, don't call beginFSK()
-
-        // frequency was set by set_protocol_for_slot() calling RF_chip_channel()
-        // but call again to be sure?
-        //rl_state = radio_sx1276->setFrequency(cur_freq);
-
-        if (br != cached_br)
-            rl_state = radio_sx1276->setBitRate(br);
-        if (fdev != cached_fdev)
-            rl_state = radio_sx1276->setFrequencyDeviation(fdev);
-        if (bw != cached_bw) {
-            rl_state = radio_sx1276->setRxBandwidth(bw);
-            rl_state = radio_sx1276->setAFCBandwidth(bw);
-        }
-        if (rf_protocol->preamble_size != cached_pre)
-            rl_state = radio_sx1276->setPreambleLength(rf_protocol->preamble_size << 3);
-        if (tx_power != cached_pwr)
-            rl_state = radio_sx1276->setOutputPower(tx_power);  // may differ between protocols
-
-    }   // end of if(prev_fsk)
-
-    cached_br = br;
-    cached_fdev = fdev;
-    cached_bw = bw;
-    cached_pre = rf_protocol->preamble_size;
-    cached_pwr = tx_power;
-
-    // >>> added in beginFSK() to try and improve rx sensitivity:
-    //     setGain(0);
-    //     RADIOLIB_SX127X_LNA_BOOST_ON
-
-    switch (rf_protocol->whitening)
-    {
-    case RF_WHITENING_MANCHESTER:
-      if (use_hardware_manchester) {
-          rl_state = radio_sx1276->setEncoding(RADIOLIB_ENCODING_MANCHESTER);
-      } else {
-          rl_state = radio_sx1276->setEncoding(RADIOLIB_ENCODING_NRZ);
-      }
-      break;
-    //case RF_WHITENING_PN9:
-    //case RF_WHITENING_NONE:
-    //case RF_WHITENING_NICERF:
-    default:
-      rl_state = radio_sx1276->setEncoding(RADIOLIB_ENCODING_NRZ);
-      break;
-    }
-
-    uint8_t *syncword = (uint8_t *) rf_protocol->syncword;
-    uint8_t syncword_size = rf_protocol->syncword_size;
-    if (tx == false) {   // for rx skip some leading sync bytes
-        syncword += rf_protocol->syncword_skip;
-        syncword_size -= rf_protocol->syncword_skip;
-    }
-
-    /* >>> Work around premature P3I syncword detection */
-    if (rf_protocol->type == RF_PROTOCOL_P3I && rf_protocol->syncword_size == 2) {
-      uint8_t preamble = rf_protocol->preamble_type == RF_PREAMBLE_TYPE_AA ?
-                         0xAA : 0x55;
-      uint8_t sword[4] = { preamble,
-                           preamble,
-                           syncword[0],
-                           syncword[1]
-                         };
-      rl_state = radio_sx1276->setSyncWord(sword, (size_t) 4);
-    } else {
-      rl_state = radio_sx1276->setSyncWord((uint8_t *) syncword, (size_t) syncword_size);
-    }
-
-    rl_state = radio_sx1276->fixedPacketLengthMode(pkt_size);
-
-    if (rf_protocol->type == RF_PROTOCOL_P3I)
-        radio_sx1276->setDataShaping(RADIOLIB_SHAPING_1_0);
-    else // if (rf_protocol->type == RF_PROTOCOL_ADSL)
-        radio_sx1276->setDataShaping(RADIOLIB_SHAPING_0_5);
-
-    radio_sx1276->setCrcFiltering(false);     // CRC done in software
-    radio_sx1276->setCRC(false);              // this is what Pawel calls
-
-//t2 = millis();
-//if (settings->debug_flags & DEBUG_DEEPER2)
-//Serial.printf("begin(FSK) %d + %d ms\r\n", t1-t0, t2-t1);
-
-//if (settings->debug_flags & DEBUG_DEEPER2)
-//radio_sx1276->showsomeregs();
-
+    rl_state = radio_sx1276->beginFSK(FSKcfg);
+    if (rl_state != RADIOLIB_ERR_NONE)
+          return rl_state;
+    //radio_sx1276->setGain(0);               // 0 = AGC + LNA boost, or 1 (highest gain) - 6
+                                              // >>> RadioLib has 0 as default but does not set it for FSK?
+                                              //       - actually called from SX1276::beginFSK()
+    //radio_sx1276->setAFC(true);             // default is false
+    //radio_sx1276->setCRC(0);                  // this is what Pawel calls <<< not in physical layer
+    //radio_sx1276->fixedPacketLengthMode(pkt_size);    // <<< not in physical layer
     break;
-  }                 // end of switch (rf_protocol->modulation_type) 
-
-  prev_protocol = rf_protocol;
-
-  /* setRfSwitchTable(); */
-
-  radio_sx1276->setPacketReceivedAction(receive_handler);
-
-  return RADIOLIB_ERR_NONE;
-}
-
-static uint8_t sx1276_receive(uint8_t *packet)
-{
-  int rl_state;
-
-  if (!receive_active) {
-    rl_state = sx1276_setup(curr_rx_protocol_ptr, false);
-    if (rl_state != RADIOLIB_ERR_NONE) {
-        Serial.println("sx1276_setup() error");
-        return 0;
-    }
-    receive_complete = false;
-    rl_state = radio_sx1276->startReceive();
-    if (rl_state != RADIOLIB_ERR_NONE) {
-        Serial.println("sx1276 startReceive() error");
-        return 0;
-    }
-    receive_active = true;
-    rssi_timer = millis();
-    rssi_period = ((curr_rx_protocol_ptr->air_time + 1) >> 1);
-    rssi_sample = 0;
-    return 0;
-  } else if (!receive_complete) {
-    // - getRSSIint() does an SPI transaction to read the register
-    // - that takes some time, and also
-    // - that may reduce the rx sensitivity?
-    // - so limit to about once-per-airtime/2
-    //    (3 ms for FLR/ADSL/OGNTP, 5 ms for PAW, 18 for FANET)
-    if (curr_rx_protocol_ptr->modulation_type != RF_MODULATION_TYPE_LORA
-            && millis() >= rssi_timer + rssi_period) {
-        rssi_sample = radio_sx1276->getRSSIint();
-        rssi_timer = millis();
-    }
-    return 0;
   }
 
-  // a packet has arrived!
-
-  receive_complete = false;
-  receive_active = false;
-  receive_cb_count++;
-  if (rssi_sample != 0 && millis() <= rssi_timer + rssi_period)  // sample was taken recently enough
-      RF_last_rssi = rssi_sample;
-
-  size_t length = pkt_size;
-  if (curr_rx_protocol_ptr->modulation_type == RF_MODULATION_TYPE_LORA)
-      length = radio_sx1276->getPacketLength();     // actual received length
-/*
-  if (length == 0) {
-      (void) radio_sx1276->finishReceive();
-      //(void) radio_sx1276->standby();
-Serial.println("sx1276 rx 0 bytes");
-      return 0;
-  }
-if (curr_rx_protocol_ptr->type == RF_PROTOCOL_FANET && length != pkt_size)
-Serial.printf("sx1276 FANET rx length %d != pkt_size %d\r\n", length, pkt_size);
-*/
-
-  if (length > RADIOLIB_MAX_DATA_LENGTH)
-      length = RADIOLIB_MAX_DATA_LENGTH;
-  rl_state = radio_sx1276->readData(packet, length);
-  //RF_last_rssi = (int8_t) radio_sx1276->getRSSI(true);  // this function is of type float
-  //RF_last_rssi = radio_sx1276->getRSSIint();            // does not work here for FSK
-  if (curr_rx_protocol_ptr->modulation_type == RF_MODULATION_TYPE_LORA)
-      RF_last_rssi = radio_sx1276->getRSSIint();
-  (void) radio_sx1276->finishReceive();
-  //(void) radio_sx1276->standby();
-//  if (rl_state == RADIOLIB_ERR_CRC_MISMATCH) {
-//Serial.println("sx1276 rx CRC error");
-//      return 0;
-//  }
-  if (rl_state != RADIOLIB_ERR_NONE) {
-Serial.println("sx1276 rx error");
-      return 0;
-  }
-#if 0
-  Serial.print(F("rcvd "));
-  Serial.print(length);
-  Serial.print(F(" bytes, getRSSI(): "));
-  Serial.println(RF_last_rssi);
-#endif
-  return length;
-}
-
-static int16_t sx1276_transmit(uint8_t *packet, size_t length)
-{
-  int rl_state = sx1276_setup(curr_tx_protocol_ptr, true);
-
-  //int rl_state = radio_sx1276->transmit(packet, length);
-  // use mb: modified SX127x::transmit() to accept known air_time
-  //   (save the CPU time computing the air time again for each transmit)
-  if (rl_state == RADIOLIB_ERR_NONE)
-      rl_state = radio_sx1276->transmit(packet, length,
-                    (uint8_t) 0, (uint8_t) curr_tx_protocol_ptr->air_time);
-
-  return (rl_state);
-}
-
-static void sx1276_shutdown()
-{
-  if (radio_sx1276)
-    (void) radio_sx1276->sleep();
-  RadioSPI.end();
+  return rl_state;
 }
 
 #endif   // sx1276
@@ -578,20 +212,12 @@ static void sx1276_shutdown()
 
 SX1262  *radio_sx1262;
 static bool sx1262_probe(void);
-static int16_t sx1262_setup(const rf_proto_desc_t*, bool);
-static void sx1262_setfreq(uint32_t);
-static uint8_t sx1262_receive(uint8_t *packet);
-static int16_t sx1262_transmit(uint8_t *packet, size_t length);
-static void sx1262_shutdown(void);
+static int16_t sx1262_begin(const rf_proto_desc_t *protocol_ptr);
+
 const rfchip_ops_t sx1262_ops = {
   RF_IC_SX1262,
   "SX126x",
-  //sx1262_probe,
-  //sx1262_setup,
-  sx1262_setfreq,
-  sx1262_receive,
-  sx1262_transmit,
-  sx1262_shutdown
+  sx1262_begin
 };
 
 bool sx1262_probe()
@@ -602,19 +228,38 @@ bool sx1262_probe()
   case SOFTRF_MODEL_BADGE:
   case SOFTRF_MODEL_PRIME_MK2:
   default:
-    Vtcxo = 1.6;   // already the default
+    radio_pins.Vtcxo = RadioLibTCXOVoltage_t::Voltage1V6;   // already the default
     break;
   }
 #endif
   // on the sx1262 the IRQ is done via DIO1 not DIO0
-  // this needs to be set up in ESP32.cpp and nRF52.cpp
-  uint32_t irq  = (lmic_pins.dio[1] == LMIC_UNUSED_PIN) ? RADIOLIB_NC : lmic_pins.dio[1];
-  uint32_t busy = (lmic_pins.busy   == LMIC_UNUSED_PIN) ? RADIOLIB_NC : lmic_pins.busy;
-  mod = new Module(lmic_pins.nss, irq, lmic_pins.rst, busy, RadioSPI);
+  // these are different pins on the T-Beam's main board
+  Serial.print("probing for sx1262 on CS=");
+  Serial.print(radio_pins.nss);
+  Serial.print(" IRQ=");
+  Serial.print(radio_pins.irq);
+  Serial.print(" RST=");
+  Serial.print(radio_pins.rst);
+  Serial.print(" BUSY=");
+  Serial.println(radio_pins.busy);
+  mod = new Module(radio_pins.nss, radio_pins.irq, radio_pins.rst, radio_pins.busy, RadioSPI);
   radio_sx1262 = new SX1262(mod);
-  float freq = 0.000001f * (float) RF_FreqPlan.getChanFrequency(0);
-  int state = radio_sx1262->beginFSK(freq);
-  (void)radio_sx1262->setCRC(0,0);
+  radio_sx1262->tcxoVoltage = radio_pins.Vtcxo;  // to fit the hardware platform
+  //radio_sx1262->irqDioNum = radio_pins.irq_dio; - not settable on the sx1262
+  FSKcfg.frequency = RF_FreqPlan.getChanFrequency(0);
+  FSKcfg.bitRate = 38400;
+  FSKcfg.frequencyDeviation = 12500;
+  FSKcfg.receiverBandwidth = 125000;
+  FSKcfg.power = 10;
+  FSKcfg.preambleLength = 16;
+#if defined(ADD_ON_RADIO)
+  if (main_radio_was_reset)
+      radio_sx1262->warmStart = RADIOLIB_BEGIN_WARM;
+  else
+#endif
+      radio_sx1262->warmStart = RADIOLIB_BEGIN_COLD;
+  int state = radio_sx1262->beginFSK(FSKcfg);
+  (void)radio_sx1262->setCRC(0);   // (0,0)
   if (state == RADIOLIB_ERR_NONE) {
     //Serial.println(F("Found sx1262"));
   } else {
@@ -626,470 +271,29 @@ bool sx1262_probe()
   return true;
 }
 
-static void sx1262_setfreq(uint32_t ifreq)
+static int16_t sx1262_begin(const rf_proto_desc_t *protocol_ptr)
 {
-    if (receive_active) {
-      (void) radio_sx1262->finishReceive();
-      //(void) radio_sx1262->standby();
-      receive_active = false;
-    }
+  int16_t rl_state;
 
-    cur_freq = 0.000001f * (float) ifreq;
-    int rl_state = radio_sx1262->setFrequency(cur_freq);
-#if RADIOLIB_DEBUG_BASIC
-    if (rl_state == RADIOLIB_ERR_INVALID_FREQUENCY) {
-      Serial.println(F("[sx1262] Selected frequency is invalid for this module!"));
-      return;
-    }
-#endif
-}
-
-static int16_t sx1262_setup(const rf_proto_desc_t *rf_protocol, bool tx)
-{
-  //static const rf_proto_desc_t *prev_protocol = NULL;
-  static bool prev_tx = false;
-  uint16_t rl_state;
-
-  if (receive_active) {
-      //rl_state = radio_sx1262->standby();
-      rl_state = radio_sx1262->finishReceive();   // does a standby() and clearIrqStatus()
-      if (rl_state != RADIOLIB_ERR_NONE) {
-          Serial.println(F("[sx1262] standby() error!"));
-          return rl_state;
-      }
-      receive_active = false;
-  }
-
-  pkt_size = rf_protocol->payload_offset + rf_protocol->payload_size +
-                      rf_protocol->crc_size;
-
-  if (rf_protocol->whitening == RF_WHITENING_MANCHESTER /* && ! use_hardware_manchester */ )
-      pkt_size += pkt_size;
-
-  if (pkt_size > RADIOLIB_MAX_DATA_LENGTH)
-      pkt_size = RADIOLIB_MAX_DATA_LENGTH;
-
-//Serial.print(F("[sx1262] setting up PacketLength="));
-//Serial.println(pkt_size);
-
-  // once in a while do a complete re-setup of the radio in case it's in a bad state
-  bool fast = true;
-/*
-  if (millis() > radio_setup_time + 109000) {
-Serial.println("Re-setting-up radio");
-      prev_protocol = NULL;
-      fast = false;
-      radio_setup_time = millis();
-  }
-*/
-
-  bool prev_lora = (prev_protocol != NULL && prev_protocol->modulation_type == RF_MODULATION_TYPE_LORA);
-  bool prev_fsk  = (prev_protocol != NULL && prev_protocol->modulation_type == RF_MODULATION_TYPE_2FSK);
-
-  if (rf_protocol == prev_protocol) {
-    // no need to re-setup everything
-    if (tx == prev_tx)
-        return RADIOLIB_ERR_NONE;
-    // same protocol but tx changed, only need to change sync word if FSK
-    if (rf_protocol->modulation_type == RF_MODULATION_TYPE_2FSK
-         && rf_protocol->syncword_skip != 0) {
-      uint8_t *syncword = (uint8_t *) rf_protocol->syncword;
-      uint8_t syncword_size = rf_protocol->syncword_size;
-      if (tx == false) {   // for rx skip some leading sync bytes
-          syncword += rf_protocol->syncword_skip;
-          syncword_size -= rf_protocol->syncword_skip;
-      }
-      rl_state = radio_sx1262->setSyncWord(syncword, (size_t) syncword_size);
-      //rl_state = radio_sx1262->fixedPacketLengthMode(pkt_size);
-    }
-    prev_tx = tx;
-    return RADIOLIB_ERR_NONE;
-  }
-
-  prev_protocol = NULL;   // will be set later
-  prev_tx = tx;
-
-  float br, bw, fdev;
-//  uint32_t t0, t1, t2;
-
-  switch (rf_protocol->modulation_type)
+  switch (protocol_ptr->modulation_type)
   {
   case RF_MODULATION_TYPE_LORA:
-
-    switch (RF_FreqPlan.Bandwidth)
-    {
-    case RF_RX_BANDWIDTH_SS_125KHZ:
-      bw = 250.0f; /* BW_250 */
-      break;
-    case RF_RX_BANDWIDTH_SS_62KHZ:
-      bw = 125.0f; /* BW_125 */
-      break;
-    case RF_RX_BANDWIDTH_SS_250KHZ:
-      bw = 500.0f; /* BW_500 */
-      break;
-    //case RF_RX_BANDWIDTH_SS_125KHZ:
-    default:
-      bw = 250.0f; /* BW_250 */
-      break;
-    }
-    //rl_state = radio_sx1262->setBandwidth(bw);
-
-#if 0
-    //switch (rf_protocol->type)
-    {
-    //case RF_PROTOCOL_FANET:
-    //default:
-      rl_state = radio_sx1262->setSpreadingFactor(7); /* SF_7 */
-      rl_state = radio_sx1262->setCodingRate(5);      /* CR_5 */
-      //break;
-    }
-#endif
-
-    if (! prev_lora) {      // need to switch to LORA (FANET)
-
-//t0 = millis();
-    //rl_state = radio_sx1262->begin(cur_freq, bw, (uint8_t)7, (uint8_t)5,
-    //               rf_protocol->syncword[0], tx_power, (uint16_t)8, Vtcxo, false);
-                 //rf_protocol->syncword[0], tx_power, (uint16_t)12, Vtcxo, false);
-    //use the "fast" version of begin() that skips the chip calibration:
-    rl_state = radio_sx1262->begin(cur_freq, bw, (uint8_t)7, (uint8_t)5,
-                   rf_protocol->syncword[0], tx_power, (uint16_t)8, Vtcxo, false, fast);
-//t1 = millis();
-    //delay(1);
-#if RADIOLIB_DEBUG_BASIC
-    if (rl_state == RADIOLIB_ERR_INVALID_BANDWIDTH) {
-      Serial.println(F("[sx1262] Selected bandwidth is invalid for this module!"));
-      return rl_state;
-    } else if (rl_state != RADIOLIB_ERR_NONE) {
-      Serial.println(F("[sx1262] LORA begin() error!"));
-      //prev_protocol = NULL;
-      return rl_state;
-    }
-#endif
-
-// Pawel says: "it turns out all this setup must be done again for SX1262, otherwise it does not work"
-// but it may be because he does not call begin(), only config(RADIOLIB_SX126X_PACKET_TYPE_LORA)
-//   - config() does "calibration" which takes time
-
-        //rl_state = radio_sx1262->invertIQ(false);       // already done by begin()
-        rl_state = radio_sx1262->explicitHeader();
-        //rl_state = radio_sx1262->setCRC((uint8_t) 2);   // this is what begin() does
-
-    } else {   // already set up for LORA, don't call begin()
-
-//t1 = t0 = millis();
-
-        // frequency was set by set_protocol_for_slot() calling RF_chip_channel()
-        // but call again to be sure?
-        //rl_state = radio_sx1262->setFrequency(cur_freq);
-
-        // these also did not change so no need to re-do:
-        //rl_state = radio_sx1262->setBandwidth(bw);
-        //rl_state = radio_sx1262->setSpreadingFactor((uint8_t) 7); /* SF_7 */
-        //rl_state = radio_sx1262->setCodingRate((uint8_t) 5);      /* CR_5 */
-        //rl_state = radio_sx1262->setPreambleLength((size_t) 8);
-        //rl_state = radio_sx1262->setSyncWord((uint8_t) rf_protocol->syncword[0], (uint8_t) 0x44);
-        //rl_state = radio_sx1262->invertIQ(false);
-        //rl_state = radio_sx1262->explicitHeader();        // Vlad says to do this every time
-        //rl_state = radio_sx1262->setCRC((uint8_t) 2);     // this is what begin() does
-
-    }  // end of if(! prev_lora)
-
-//t2 = millis();
-//if (settings->debug_flags & DEBUG_DEEPER2)
-//Serial.printf("begin(LORA) %d + %d ms\r\n", t1-t0, t2-t1);
-
+    rl_state = radio_sx1262->begin(LORAcfg);
+    if (rl_state != RADIOLIB_ERR_NONE)
+          return rl_state;
+    rl_state = radio_sx1262->explicitHeader();    // <<< not in physical layer
     break;
-
-  case RF_MODULATION_TYPE_2FSK:
-  case RF_MODULATION_TYPE_PPM: /* TBD */
+  //case RF_MODULATION_TYPE_2FSK:
   default:
-
-    switch (rf_protocol->bitrate)
-    {
-    case RF_BITRATE_38400:
-      br = 38.4f;
-      break;
-    //case RF_BITRATE_100KBPS:
-    default:
-      br = 100.0f;
-      break;
-    }
-    //rl_state = radio_sx1262->setBitRate(br);
-
-    switch (rf_protocol->deviation)
-    {
-    case RF_FREQUENCY_DEVIATION_12_5KHZ:
-      fdev = 12.5f;
-      break;
-    //case RF_FREQUENCY_DEVIATION_25KHZ:
-    //  fdev = 25.0f;
-    //  break;
-    //case RF_FREQUENCY_DEVIATION_50KHZ:
-    default:
-      fdev = 50.0f;
-      break;
-    }
-    //rl_state = radio_sx1262->setFrequencyDeviation(fdev);
-
-    switch (rf_protocol->bandwidth)
-    {
-    case RF_RX_BANDWIDTH_SS_125KHZ:
-      bw = 234.3f;       // the RadioLib sx1262 code seems to take it double-sided
-      break;
-    //case RF_RX_BANDWIDTH_SS_250KHZ:
-    //case RF_RX_BANDWIDTH_SS_200KHZ:
-    //  bw = 467.0f;
-    //  break;
-    //case RF_RX_BANDWIDTH_SS_25KHZ:
-    //  bw = 58.6f;
-    //  break;
-    case RF_RX_BANDWIDTH_SS_50KHZ:    // for PAW
-      bw = 117.3f;
-      break;
-    case RF_RX_BANDWIDTH_SS_62KHZ:
-      bw = 156.2f;
-      break;
-    //case RF_RX_BANDWIDTH_SS_166KHZ:
-    //  bw = 312.0f;
-    //  break;
-    //case RF_RX_BANDWIDTH_SS_100KHZ:
-    default:
-      bw = 234.3f;
-      break;
-    }
-    //rl_state = radio_sx1262->setRxBandwidth(bw);
-
-    uint16_t preamble_size;
-    if (rf_protocol->type == RF_PROTOCOL_P3I)
-        preamble_size = (tx ? (((uint16_t)rf_protocol->preamble_size) << 3) : 16);   // what Pawel does
-    else
-        preamble_size = (tx ? (((uint16_t)rf_protocol->preamble_size) << 3) : 0);    // what Pawel does
-
-//t1 = t0 = millis();
-    if (! prev_fsk) {        // need to switch to FSK
-
-    //rl_state = radio_sx1262->beginFSK(cur_freq, br, fdev, bw, tx_power, preamble_size, Vtcxo, false);
-    //use the "fast" version of begin() that skips the chip calibration:
-    rl_state = radio_sx1262->beginFSK(cur_freq, br, fdev, bw, tx_power, preamble_size, Vtcxo, false, fast);
-//t1 = millis();
-#if RADIOLIB_DEBUG_BASIC
-  if (rl_state == RADIOLIB_ERR_INVALID_BIT_RATE) {
-    Serial.println(F("[sx1262] Selected bit rate is invalid for this module!"));
-    return rl_state;
-  } else if (rl_state == RADIOLIB_ERR_INVALID_FREQUENCY_DEVIATION) {
-    Serial.println(F("[sx1262] Selected frequency deviation is invalid for this module!"));
-    return rl_state;
-  } else if (rl_state != RADIOLIB_ERR_NONE) {
-    Serial.println(F("[sx1262] FSK begin() error!"));
-    //prev_protocol = NULL;
-    return rl_state;
-  }
-#endif
-
-    } else {    // already set up for FSK, don't call beginFSK()
-
-        // frequency was set by set_protocol_for_slot() calling RF_chip_channel()
-        // but call again to be sure?
-        //rl_state = radio_sx1262->setFrequency(cur_freq);
-
-        // may have switched to a different protocol within FSK, so set these:
-        if (br != cached_br)
-            rl_state = radio_sx1262->setBitRate(br);
-        if (fdev != cached_fdev)
-            rl_state = radio_sx1262->setFrequencyDeviation(fdev);
-        if (bw != cached_bw)
-            rl_state = radio_sx1262->setRxBandwidth(bw);
-        if (rf_protocol->preamble_size != cached_pre)
-            rl_state = radio_sx1262->setPreambleLength(preamble_size);
-        if (tx_power != cached_pwr)
-            rl_state = radio_sx1262->setOutputPower(tx_power);  // may differ between protocols
-
-    }   // end of if(prev_fsk)
-
-    cached_br = br;
-    cached_fdev = fdev;
-    cached_bw = bw;
-    cached_pre = rf_protocol->preamble_size;
-    cached_pwr = tx_power;
-
-    uint8_t *syncword = (uint8_t *) rf_protocol->syncword;
-    uint8_t syncword_size = rf_protocol->syncword_size;
-    if (tx == false) {   // for rx skip some leading sync bytes
-        syncword += rf_protocol->syncword_skip;
-        syncword_size -= rf_protocol->syncword_skip;
-    }
-
-    /* >>> Work around premature P3I syncword detection */
-    if (rf_protocol->type == RF_PROTOCOL_P3I && rf_protocol->syncword_size == 2) {
-      uint8_t preamble = rf_protocol->preamble_type == RF_PREAMBLE_TYPE_AA ?
-                         0xAA : 0x55;
-      uint8_t sword[4] = { preamble,
-                           preamble,
-                           syncword[0],
-                           syncword[1]
-                         };
-      rl_state = radio_sx1262->setSyncWord(sword,  (size_t) 4);
-    } else {
-      rl_state = radio_sx1262->setSyncWord((uint8_t *) syncword, (size_t) syncword_size);
-    }
-
-    rl_state = radio_sx1262->setEncoding((uint8_t) 0);   // NRZ - only software Manchester on sx1262
-   // rl_state = radio_sx1262->setEncoding(RADIOLIB_ENCODING_NRZ)
-    //rl_state = radio_sx1262->setWhitening(false);   // equivalent
-
-    rl_state = radio_sx1262->fixedPacketLengthMode(pkt_size);
-
-    if (rf_protocol->type == RF_PROTOCOL_P3I)
-        radio_sx1262->setDataShaping(RADIOLIB_SHAPING_1_0);
-    else // if (rf_protocol->type == RF_PROTOCOL_ADSL)
-        radio_sx1262->setDataShaping(RADIOLIB_SHAPING_0_5);
-
-    rl_state = radio_sx1262->setCRC(0,0);  // CRC done in software
-
-//t2 = millis();
-//if (settings->debug_flags & DEBUG_DEEPER2)
-//Serial.printf("begin(FSK) %d + %d ms\r\n", t1-t0, t2-t1);
-
+    rl_state = radio_sx1262->beginFSK(FSKcfg);
+    if (rl_state != RADIOLIB_ERR_NONE)
+          return rl_state;
+    //rl_state = radio_sx1262->fixedPacketLengthMode(pkt_size);  // <<< not in physical layer
+    //rl_state = radio_sx1262->setCRC(0);   // (0,0)             // <<< not in physical layer
     break;
-  }             // end switch (rf_protocol->modulation_type) 
-
-  /* setRfSwitchTable(); */
-
-  //rl_state = radio_sx1262->setRxBoostedGainMode(true,false);
-  // >>> see if persist=true will improve rx sensitivity:
-  rl_state = radio_sx1262->setRxBoostedGainMode(true, true);
-#if RADIOLIB_DEBUG_BASIC
-  if (rl_state != RADIOLIB_ERR_NONE)
-    Serial.println(F("[sx1262] setRxBoostedGainMode() error!"));
-#endif
-
-  prev_protocol = rf_protocol;
-
-  radio_sx1262->setPacketReceivedAction(receive_handler);
+  } 
 
   return rl_state;
-}
-
-static uint8_t sx1262_receive(uint8_t *packet)
-{
-  int rl_state;
-
-  if (!receive_active) {
-    rl_state = sx1262_setup(curr_rx_protocol_ptr, false);
-    if (rl_state != RADIOLIB_ERR_NONE) {
-        Serial.println("sx1262_setup() error");
-        return 0;
-    }
-    receive_complete = false;
-    rl_state = radio_sx1262->startReceive();
-    if (rl_state != RADIOLIB_ERR_NONE) {
-        Serial.println("sx1262 startReceive() error");
-        return 0;
-    }
-    receive_active = true;
-/*
-    rssi_timer = millis();
-    rssi_period = ((curr_rx_protocol_ptr->air_time + 1) >> 1);
-    rssi_sample = 0;
-*/
-    return 0;
-  } else if (!receive_complete) {
-/*
-    if (curr_rx_protocol_ptr->modulation_type != RF_MODULATION_TYPE_LORA
-               && millis() >= rssi_timer + rssi_period) {
-        rssi_sample = radio_sx1262->getRSSIint();
-        rssi_timer = millis();
-    }
-*/
-    return 0;
-  }
-
-  // a packet has arrived!
-
-  receive_complete = false;
-  receive_active = false;
-  receive_cb_count++;
-/*
-  if (rssi_sample != 0 && millis() <= rssi_timer + rssi_period)  // sample was taken recently enough
-      RF_last_rssi = rssi_sample;
-*/
-
-// readData() calls getPacketLength()
-// note: getPacketLength() for the sx1262 takes different arguments than for the sx1276!
-/*
-  uint8_t offset = 0;
-  uint8_t length = getPacketLength(true, &offset);
-  if (length == 0) {
-      (void) radio_sx1262->finishReceive();
-      //(void) radio_sx1262->standby();
-Serial.println("sx1262 rx 0 bytes");
-      return 0;
-  }
-*/
-
-  //if (length > RADIOLIB_MAX_DATA_LENGTH)
-  //    length = RADIOLIB_MAX_DATA_LENGTH;
-  //RF_last_rssi = radio_sx1262->getRSSI(true);  // this function is of type float
-  RF_last_rssi = radio_sx1262->getRSSIint();
-/*
-  if (curr_rx_protocol_ptr->modulation_type == RF_MODULATION_TYPE_LORA) {
-      RF_last_rssi = radio_sx1262->getRSSIint();
-  } else {
-      int8_t pkt_rssi = radio_sx1262->getRSSIint();
-      if (pkt_rssi != RF_last_rssi)
-          Serial.printf("[sx1262] pkt_rssi %d != RF_last_rssi %d\r\n", pkt_rssi, RF_last_rssi);
-  }
-*/
-
-  size_t length = pkt_size;
-  if (curr_rx_protocol_ptr->modulation_type == RF_MODULATION_TYPE_LORA)
-      length = radio_sx1262->getPacketLength();     // actual received length
-  if (length > RADIOLIB_MAX_DATA_LENGTH)
-      length = RADIOLIB_MAX_DATA_LENGTH;
-  rl_state = radio_sx1262->readData(packet, length);
-  //rl_state = radio_sx1262->readData(packet, pkt_size);   // calls clearIrqStatus()
-  //(void) radio_sx1262->finishReceive();   // does a standby() and clearIrqStatus()
-  (void) radio_sx1262->standby();
-
-  if (rl_state == RADIOLIB_ERR_PACKET_TOO_SHORT) {
-Serial.println("[SX1262] rx 0 bytes");
-      return 0;
-  } else if (rl_state != RADIOLIB_ERR_NONE) {
-Serial.print("[SX1262] rx readData() error ");
-Serial.println(rl_state);
-      return 0;
-  }
-
-#if RADIOLIB_DEBUG_BASIC
-  Serial.print(F("rcvd "));
-  Serial.print(length);
-  Serial.print(F(" bytes, getRSSI(): "));
-  Serial.println(RF_last_rssi);
-#endif
-  return length;
-}
-
-static int16_t sx1262_transmit(uint8_t *packet, size_t length)
-{
-  uint16_t rl_state = sx1262_setup(curr_tx_protocol_ptr, true);  // does finishReceive() & standby()
-
-  if (rl_state == RADIOLIB_ERR_NONE) {
-#if 0
-Serial.printf("calling chip->transmit(length=%d, airtime=%d)\r\n", length, curr_tx_protocol_ptr->air_time);
-#endif
-      rl_state = radio_sx1262->transmit(packet, length,
-                           (uint8_t) 0, (uint8_t) curr_tx_protocol_ptr->air_time);
-  }
-
-  return (rl_state);
-}
-
-static void sx1262_shutdown()
-{
-  if (radio_sx1262)
-    (void) radio_sx1262->sleep(false);
-  RadioSPI.end();
 }
 
 #endif // sx1262
@@ -1101,87 +305,17 @@ static void sx1262_shutdown()
 LR1110  *radio_lr1110;
 
 static bool lr1110_probe(void);
-static int16_t lr1110_setup(const rf_proto_desc_t*, bool);
-static void lr1110_setfreq(uint32_t);
-static uint8_t lr1110_receive(uint8_t *packet);
-static int16_t lr1110_transmit(uint8_t *packet, size_t length);
-static void lr1110_shutdown(void);
+static int16_t lr1110_begin(const rf_proto_desc_t *protocol_ptr);
 
 const rfchip_ops_t lr1110_ops = {
   RF_IC_LR1110,
   "LR1110",
-  //lr1110_probe,
-  //lr1110_setup,
-  lr1110_setfreq,
-  lr1110_receive,
-  lr1110_transmit,
-  lr1110_shutdown
+  lr1110_begin
 };
 
+//static uint64_t lr11xx_eui_be = 0xdeadbeefdeadbeef;
+
 #if 0
-#if RADIOLIB_VERSION_MAJOR >= 7 && RADIOLIB_VERSION_MINOR > 1
-static uint8_t lr11xx_roundRampTime(uint32_t rampTimeUs) {
-
-  //static uint32_t prev_rampTime = 0xFFFFFFFF;
-  //static uint8_t prev_rounded = RADIOLIB_LRXXXX_PA_RAMP_2U;
-  //if (rampTimeUs == prev_rampTime)
-  //    return prev_rounded;
-
-  uint8_t regVal;
-
-  // Round up the ramp time to nearest discrete register value
-  if(rampTimeUs == 48) {          // the only value actually used
-    regVal = RADIOLIB_LRXXXX_PA_RAMP_48U;
-  } else if(rampTimeUs <= 2) {
-    regVal = RADIOLIB_LRXXXX_PA_RAMP_2U;
-  } else if(rampTimeUs <= 4) {
-    regVal = RADIOLIB_LRXXXX_PA_RAMP_4U;
-  } else if(rampTimeUs <= 8) {
-    regVal = RADIOLIB_LRXXXX_PA_RAMP_8U;
-  } else if(rampTimeUs <= 16) {
-    regVal = RADIOLIB_LRXXXX_PA_RAMP_16U;
-  } else if(rampTimeUs <= 32) {
-    regVal = RADIOLIB_LRXXXX_PA_RAMP_32U;
-  } else if(rampTimeUs <= 48) {
-    regVal = RADIOLIB_LRXXXX_PA_RAMP_48U;
-  } else if(rampTimeUs <= 64) {
-    regVal = RADIOLIB_LRXXXX_PA_RAMP_64U;
-  } else if(rampTimeUs <= 80) {
-    regVal = RADIOLIB_LRXXXX_PA_RAMP_80U;
-  } else if(rampTimeUs <= 96) {
-    regVal = RADIOLIB_LRXXXX_PA_RAMP_96U;
-  } else if(rampTimeUs <= 112) {
-    regVal = RADIOLIB_LRXXXX_PA_RAMP_112U;
-  } else if(rampTimeUs <= 128) {
-    regVal = RADIOLIB_LRXXXX_PA_RAMP_128U;
-  } else if(rampTimeUs <= 144) {
-    regVal = RADIOLIB_LRXXXX_PA_RAMP_144U;
-  } else if(rampTimeUs <= 160) {
-    regVal = RADIOLIB_LRXXXX_PA_RAMP_160U;
-  } else if(rampTimeUs <= 176) {
-    regVal = RADIOLIB_LRXXXX_PA_RAMP_176U;
-  } else if(rampTimeUs <= 192) {
-    regVal = RADIOLIB_LRXXXX_PA_RAMP_192U;
-  } else if(rampTimeUs <= 208) {
-    regVal = RADIOLIB_LRXXXX_PA_RAMP_208U;
-  } else if(rampTimeUs <= 240) {
-    regVal = RADIOLIB_LRXXXX_PA_RAMP_240U;
-  } else if(rampTimeUs <= 272) {
-    regVal = RADIOLIB_LRXXXX_PA_RAMP_272U;
-  } else {  // 304
-    regVal = RADIOLIB_LRXXXX_PA_RAMP_304U;
-  }
-
-  //prev_rampTime = rampTimeUs;
-  //prev_rounded = regVal;
-
-  return regVal;
-}
-#endif /* RADIOLIB_VERSION */
-#endif
-
-static uint64_t lr11xx_eui_be = 0xdeadbeefdeadbeef;
-
 static const uint32_t rfswitch_dio_pins_hpdtek[] = {
     RADIOLIB_LR11X0_DIO5, RADIOLIB_LR11X0_DIO6,
     RADIOLIB_NC, RADIOLIB_NC, RADIOLIB_NC
@@ -1198,6 +332,7 @@ static const Module::RfSwitchMode_t rfswitch_table_hpdtek[] = {
     { LR11x0::MODE_WIFI,   { LOW,  LOW  } },
     END_OF_MODE_TABLE,
 };
+#endif
 
 /* setDioAsRfSwitch(0x0f, 0x0, 0x09, 0x0B, 0x0A, 0x0, 0x4, 0x0) */
 static const uint32_t rfswitch_dio_pins_seeed[] = {
@@ -1221,6 +356,7 @@ static const Module::RfSwitchMode_t rfswitch_table_seeed[] = {
     END_OF_MODE_TABLE,
 };
 
+#if 0
 /* setDioAsRfSwitch(0x07, 0x0, 0x02, 0x03, 0x01, 0x0, 0x4, 0x0) */
 static const uint32_t rfswitch_dio_pins_ebyte[] = {
     RADIOLIB_LR11X0_DIO5, RADIOLIB_LR11X0_DIO6, RADIOLIB_LR11X0_DIO7,
@@ -1259,6 +395,7 @@ static const Module::RfSwitchMode_t rfswitch_table_radiomaster[] = {
     { LR11x0::MODE_WIFI,   { HIGH, LOW,  HIGH, LOW  } },
     END_OF_MODE_TABLE,
 };
+#endif
 
 static const uint32_t rfswitch_dio_pins_elecrow[] = {
     RADIOLIB_LR11X0_DIO5, RADIOLIB_LR11X0_DIO6,
@@ -1277,6 +414,7 @@ static const Module::RfSwitchMode_t rfswitch_table_elecrow[] = {
     END_OF_MODE_TABLE,
 };
 
+#if 0
 static const uint32_t rfswitch_dio_pins_lilygo[] = {
     RADIOLIB_LR11X0_DIO5, RADIOLIB_LR11X0_DIO6,
     10 /* SOC_GPIO_PIN_ELRS_HF_RX */, 14 /* SOC_GPIO_PIN_ELRS_HF_TX */,
@@ -1294,36 +432,56 @@ static const Module::RfSwitchMode_t rfswitch_table_lilygo[] = {
     { LR11x0::MODE_WIFI,   { LOW,  LOW,  LOW,  LOW  } },
     END_OF_MODE_TABLE,
 };
+#endif
 
 bool lr1110_probe()
 {
   switch (hw_info.model)
   {
-  case SOFTRF_MODEL_BADGE:
+  case SOFTRF_MODEL_BADGE:          // <<< this is why this cannot be moved to nRF52.cpp
   case SOFTRF_MODEL_PRIME_MK3:
     // HPDTeK HPD-16E
     // LR1121 TCXO Voltage 2.85~3.15V
-    Vtcxo = 3.0;
+    radio_pins.Vtcxo = RadioLibTCXOVoltage_t::Voltage3V0;
     break;
 
   case SOFTRF_MODEL_POCKET:
     // Elecrow Thinknode M3
-    Vtcxo = 3.3;
+    radio_pins.Vtcxo = RadioLibTCXOVoltage_t::Voltage3V3;
     break;
 
   case SOFTRF_MODEL_CARD:
     // Seeed T1000E
   default:
-    Vtcxo = 1.6;
+    //radio_pins.Vtcxo = Voltage1V6;
     break;
   }
 
-  uint32_t irq  = (lmic_pins.dio[0] == LMIC_UNUSED_PIN) ? RADIOLIB_NC : lmic_pins.dio[0];
-  uint32_t busy = (lmic_pins.busy   == LMIC_UNUSED_PIN) ? RADIOLIB_NC : lmic_pins.busy;
-  mod = new Module(lmic_pins.nss, irq, lmic_pins.rst, busy, RadioSPI);
+  Serial.print("probing for LR1110 on CS=");
+  Serial.print(radio_pins.nss);
+  Serial.print(" IRQ=");
+  Serial.print(radio_pins.irq);
+  Serial.print(" RST=");
+  Serial.print(radio_pins.rst);
+  Serial.print(" BUSY=");
+  Serial.println(radio_pins.busy);
+  mod = new Module(radio_pins.nss, radio_pins.irq, radio_pins.rst, radio_pins.busy, RadioSPI);
   radio_lr1110 = new LR1110(mod);
-  float freq = 0.000001f * (float) RF_FreqPlan.getChanFrequency(0);
-  int state = radio_lr1110->beginGFSK(freq, 4.8, 5.0, 156.2, 10, 16, Vtcxo, false);
+  radio_lr1110->tcxoVoltage = radio_pins.Vtcxo;
+  //radio_lr1110->irqDioNum = radio_pins.irq_dio;  // no such member in LR1110
+  FSKcfg.frequency = RF_FreqPlan.getChanFrequency(0);
+  FSKcfg.bitRate = 38400;
+  FSKcfg.frequencyDeviation = 12500;
+  FSKcfg.receiverBandwidth = 125000;
+  FSKcfg.power = 10;
+  FSKcfg.preambleLength = 16;
+#if defined(ADD_ON_RADIO)
+  if (main_radio_was_reset)
+      radio_lr1110->warmStart = RADIOLIB_BEGIN_WARM;
+  else
+#endif
+      radio_lr1110->warmStart = RADIOLIB_BEGIN_COLD;
+  int state = radio_lr1110->beginGFSK(FSKcfg);
   (void)radio_lr1110->setCRC(0);
   if (state == RADIOLIB_ERR_NONE) {
     //Serial.println(F("Found LR1110"));
@@ -1333,443 +491,64 @@ bool lr1110_probe()
     delete mod;
     return false;
   }
-  return true;
-}
-
-static void lr1110_setfreq(uint32_t ifreq)
-{
-    if (receive_active) {
-      (void) radio_lr1110->finishReceive();
-      receive_active = false;
-    }
-
-    cur_freq = 0.000001f * (float) ifreq;
-    int rl_state = radio_lr1110->setFrequency(cur_freq);
-#if RADIOLIB_DEBUG_BASIC
-    if (rl_state == RADIOLIB_ERR_INVALID_FREQUENCY) {
-      Serial.println(F("[LR1110] Selected frequency is invalid for this module!"));
-      return;
-    }
-#endif
-}
-
-static int16_t lr1110_setup(const rf_proto_desc_t *rf_protocol, bool tx)
-{
-  //static const rf_proto_desc_t *prev_protocol = NULL;
-  static bool prev_tx = false;
-  int rl_state;
-
-  if (receive_active) {
-      //rl_state = radio_sx1262->standby();
-      rl_state = radio_lr1110->finishReceive();   // does a standby() and clearIrqStatus()
-      if (rl_state != RADIOLIB_ERR_NONE) {
-          Serial.println(F("[LR1110] standby() error!"));
-          return rl_state;
-      }
-      receive_active = false;
-  }
-
-  pkt_size = rf_protocol->payload_offset + rf_protocol->payload_size +
-                      rf_protocol->crc_size;
-
-  if (rf_protocol->whitening == RF_WHITENING_MANCHESTER /* && ! use_hardware_manchester */ )
-      pkt_size += pkt_size;
-
-  if (pkt_size > RADIOLIB_MAX_DATA_LENGTH)
-      pkt_size = RADIOLIB_MAX_DATA_LENGTH;
-
-  // once in a while do a complete re-setup of the radio in case it's in a bad state
-  bool fast = true;
-/*
-  if (millis() > radio_setup_time + 109000) {
-Serial.println("Re-setting-up radio");
-      prev_protocol = NULL;
-      fast = false;
-      radio_setup_time = millis();
-  }
-*/
-
-  bool prev_lora = (prev_protocol != NULL && prev_protocol->modulation_type == RF_MODULATION_TYPE_LORA);
-  bool prev_fsk  = (prev_protocol != NULL && prev_protocol->modulation_type == RF_MODULATION_TYPE_2FSK);
-
-  if (rf_protocol == prev_protocol) {    // no need to re-setup everything
-    if (tx == prev_tx)
-        return RADIOLIB_ERR_NONE;
-    // only tx changed, only need to change sync word if FSK
-    if (rf_protocol->modulation_type == RF_MODULATION_TYPE_2FSK) {
-      uint8_t *syncword = (uint8_t *) rf_protocol->syncword;
-      uint8_t syncword_size = rf_protocol->syncword_size;
-      if (tx == false) {   // for rx skip some leading sync bytes
-          syncword += rf_protocol->syncword_skip;
-          syncword_size -= rf_protocol->syncword_skip;
-      }
-      rl_state = radio_lr1110->setSyncWord(syncword, (size_t) syncword_size);
-      //rl_state = radio_lr1110->fixedPacketLengthMode(pkt_size);
-    } else if (rf_protocol->modulation_type == RF_MODULATION_TYPE_LORA) {
-      radio_lr1110->explicitHeader();
-    }
-    prev_tx = tx;
-    return RADIOLIB_ERR_NONE;
-  }
-  
-  prev_protocol = NULL;
-  prev_tx = tx;
-
-  //uint64_t eui_le = __builtin_bswap64(lr11xx_eui_be);
-
-  /*
-   *  Product/Module  |   IC   |       EUI          | Use case
-   *  ----------------+--------+--------------------+-----------
-   *  HPDTeK HPD-16E  | LR1121 | 0x0016c001f0182465 | Standalone
-   *  HPDTeK HPD-16E  | LR1121 | 0x0016c001f01824af | Badge
-   *  HPDTeK HPD-16E  | LR1121 | 0x0016c001f018276a | Prime Mk3
-   *  Seeed T1000-E   | LR1110 | 0x0016c001f03a86ab | Card
-   *  Ebyte E80       | LR1121 | 0x0016c001f047ac30 | Academy
-   *  RadioMaster XR1 | LR1121 | 0x0016c001f09aa1b7 | Nano
-   *  Elecrow TN-M3   | LR1110 | 0x0016c001f00f0b12 | Pocket
-   */
-
-  bool high = (cur_freq > 1000.0f) ; /* above 1GHz */
-
-  float br, bw, fdev;
-
-  switch (rf_protocol->modulation_type)
-  {
-  case RF_MODULATION_TYPE_LORA:
-
-    switch (RF_FreqPlan.Bandwidth)
-    {
-    case RF_RX_BANDWIDTH_SS_125KHZ:
-      bw = high ? 406.25f  : 250.0f; /* BW_250 */
-      break;
-    case RF_RX_BANDWIDTH_SS_62KHZ:
-      bw = high ? 203.125f : 125.0f; /* BW_125 */
-      break;
-    case RF_RX_BANDWIDTH_SS_250KHZ:
-      bw = high ? 812.5f   : 500.0f; /* BW_500 */
-      break;
-    //case RF_RX_BANDWIDTH_SS_125KHZ:
-    default:
-      bw = high ? 406.25f  : 250.0f; /* BW_250 */
-      break;
-    }
-    //rl_state = radio_lr1110->setBandwidth(bw, high);
-
-    if (! prev_lora) {       // need to switch to LORA (FANET) (probe() left in FSK mode)
-
-    rl_state = radio_lr1110->begin(cur_freq, bw, (uint8_t)7, (uint8_t)5,
-                   rf_protocol->syncword[0], tx_power, (uint16_t)8, Vtcxo, fast);
-    if (rl_state != RADIOLIB_ERR_NONE) {
-          Serial.print(F("[LR1110] LORA begin() error: "));
-          Serial.println(rl_state);
-/*
-Serial.print("cur_freq=");
-Serial.print(cur_freq);
-Serial.print(" high=");
-Serial.print(high);
-Serial.print(" bw=");
-Serial.println(bw);
-Serial.print("prev_protocol=");
-Serial.println(prev_protocol->type);
-Serial.print("FreqPlan.Plan=");
-Serial.println(RF_FreqPlan.Plan);
-Serial.print("FreqPlan.Protocol=");
-Serial.println(RF_FreqPlan.Protocol);
-*/
-          prev_protocol = NULL;
-          return rl_state;
-    }
-
-    //rl_state = radio_lr1110->setFrequency(cur_freq);
-
-    rl_state = radio_lr1110->explicitHeader();
-
-    } else {   // already set up for LORA, don't call begin()
-
-        // nothing to do?
-        rl_state = radio_lr1110->explicitHeader();   // Vlad says to do this every time
-
-    }
-
-    break;   // end of case LORA
-
-  case RF_MODULATION_TYPE_2FSK:
-  case RF_MODULATION_TYPE_PPM: /* TBD */
-  default:
-
-    switch (rf_protocol->bitrate)
-    {
-    case RF_BITRATE_38400:
-      br = high ? 125.0f :  38.4f;
-      break;
-    //case RF_BITRATE_100KBPS:
-    default:
-      br = high ? 125.0f : 100.0f;
-      break;
-    }
-    //rl_state = radio_lr1110->setBitRate(br);
-
-    switch (rf_protocol->deviation)
-    {
-    //case RF_FREQUENCY_DEVIATION_10KHZ:
-    //  fdev = high ? 62.5f : 10.0f;
-    //  break;
-    case RF_FREQUENCY_DEVIATION_12_5KHZ:
-      fdev = 12.5f;
-      break;
-    case RF_FREQUENCY_DEVIATION_25KHZ:
-      fdev = 25.0f;
-      break;
-    //case RF_FREQUENCY_DEVIATION_50KHZ:
-    default:
-      fdev = high ? 62.5f : 50.0f;
-      break;
-    }
-    //rl_state = radio_lr1110->setFrequencyDeviation(fdev);
-
-    switch (rf_protocol->bandwidth)
-    {
-    case RF_RX_BANDWIDTH_SS_125KHZ:
-      bw = 234.3f;    // the RadioLib LR1110 code seems to take it double-sided
-      break;
-    case RF_RX_BANDWIDTH_SS_50KHZ:    // for PAW
-      bw = 117.3f;
-      break;
-    case RF_RX_BANDWIDTH_SS_62KHZ:
-      bw = 156.2f;
-      break;
-    //case RF_RX_BANDWIDTH_SS_166KHZ:
-    //  bw = 312.0f;
-    //  break;
-    //case RF_RX_BANDWIDTH_SS_200KHZ:
-    //case RF_RX_BANDWIDTH_SS_250KHZ:  /* TBD */
-    //case RF_RX_BANDWIDTH_SS_1567KHZ: /* TBD */
-    //  bw = 467.0f;
-    //  break;
-    //case RF_RX_BANDWIDTH_SS_100KHZ:
-    default:
-      bw = 234.3f;
-      break;
-    }
-    //rl_state = radio_lr1110->setRxBandwidth(bw);
-
-    uint16_t preamble_size;
-    if (rf_protocol->type == RF_PROTOCOL_P3I)
-        preamble_size = (tx ? (((uint16_t)rf_protocol->preamble_size) << 3) : 16);   // what Pawel does
-    else
-        preamble_size = (tx ? (((uint16_t)rf_protocol->preamble_size) << 3) : 0);    // what Pawel does
-    //rl_state = radio_lr1110->setPreambleLength(preamble_size);
-
-    if (! prev_fsk) {  // need to switch to FSK
-
-    rl_state = radio_lr1110->beginGFSK(cur_freq, br, fdev, bw, tx_power, preamble_size, Vtcxo, fast);
-    if (rl_state != RADIOLIB_ERR_NONE) {
-          Serial.println(F("[LR1110] FSK begin() error!"));
-          prev_protocol = NULL;
-          return rl_state;
-    }
-
-    //rl_state = radio_lr1110->setFrequency(cur_freq);
-
-    rl_state = radio_lr1110->disableAddressFiltering();
-    //rl_state = radio_lr1110->setCRC(0);
-
-    } else {    // already set up for FSK, don't call beginGFSK()
-
-        // frequency was set by set_protocol_for_slot() calling RF_chip_channel()
-        // but call again to be sure?
-        //rl_state = radio_lr1110->setFrequency(cur_freq);
-
-        // may have switched to a different protocol within FSK, so set these:
-        if (br != cached_br)
-            rl_state = radio_lr1110->setBitRate(br);
-        if (fdev != cached_fdev)
-            rl_state = radio_lr1110->setFrequencyDeviation(fdev);
-        if (bw != cached_bw)
-            rl_state = radio_lr1110->setRxBandwidth(bw);
-        if (rf_protocol->preamble_size != cached_pre)
-            rl_state = radio_lr1110->setPreambleLength(preamble_size);
-        if (tx_power != cached_pwr)
-            rl_state = radio_lr1110->setOutputPower(tx_power);  // may differ between protocols
-
-    }   // end of if(prev_fsk)
-
-    cached_br = br;
-    cached_fdev = fdev;
-    cached_bw = bw;
-    cached_pre = rf_protocol->preamble_size;
-    cached_pwr = tx_power;
-
-    rl_state = radio_lr1110->fixedPacketLengthMode(pkt_size);
-
-    uint8_t *syncword = (uint8_t *) rf_protocol->syncword;
-    uint8_t syncword_size = rf_protocol->syncword_size;
-    if (tx == false) {   // for rx skip some leading sync bytes
-        syncword += rf_protocol->syncword_skip;
-        syncword_size -= rf_protocol->syncword_skip;
-    }
-
-    rl_state = radio_lr1110->setCRC(0);
-
-    /* Work around premature P3I syncword detection */
-    if (rf_protocol->type == RF_PROTOCOL_P3I && rf_protocol->syncword_size == 2) {
-      uint8_t preamble = rf_protocol->preamble_type == RF_PREAMBLE_TYPE_AA ?
-                         0xAA : 0x55;
-      uint8_t sword[4] = { preamble,
-                           preamble,
-                           syncword[0],
-                           syncword[1]
-                         };
-      rl_state = radio_lr1110->setSyncWord(sword, 4);
-    } else {
-      rl_state = radio_lr1110->setSyncWord((uint8_t *) syncword, (size_t) syncword_size);
-    }
-
-    break;   // end of case FSK
-
-  }  // end of switch (rf_protocol->modulation_type)
 
   switch (hw_info.model)
   {
-  case SOFTRF_MODEL_CARD:
-    radio_lr1110->setRfSwitchTable(rfswitch_dio_pins_seeed, rfswitch_table_seeed);
-    {
-      bool useHp = (tx_power > 14);
-      //rl_state = radio_lr1110->setOutputPower(tx_power, useHp, useHp, 0x04, 0x07, lr11xx_roundRampTime(48) - 0x03);
-      rl_state = radio_lr1110->setOutputPower(tx_power, useHp);
-    }
-    break;
-
-  case SOFTRF_MODEL_POCKET:
-    radio_lr1110->setRfSwitchTable(rfswitch_dio_pins_elecrow, rfswitch_table_elecrow);
-    {
-      bool useHp = (tx_power > 14);
-      //rl_state = radio_lr1110->setOutputPower(tx_power, useHp, useHp, 0x04, 0x07, lr11xx_roundRampTime(48) - 0x03);
-      rl_state = radio_lr1110->setOutputPower(tx_power, useHp);
-    }
-    break;
-
   //case SOFTRF_MODEL_BADGE:
   //case SOFTRF_MODEL_PRIME_MK3:
-  default:
-    radio_lr1110->setRfSwitchTable(rfswitch_dio_pins_hpdtek, rfswitch_table_hpdtek);
-    {
-      uint8_t paSel = 0;
-      uint8_t paSupply = 0;
-      if (high) {
-        paSel = 2;
-      } else if (true || (tx_power > 14)) {
-        paSel = 1;
-        paSupply = 1;
-      }
-      //rl_state = radio_lr1110->setOutputPower(tx_power, paSel, paSupply, 0x04, 0x07, lr11xx_roundRampTime(48) - 0x03);
-      rl_state = radio_lr1110->setOutputPower(tx_power, paSel);
-    }
+  //  radio_lr1110->setRfSwitchTable(rfswitch_dio_pins_hpdtek, rfswitch_table_hpdtek);
+  //  break;
+  case SOFTRF_MODEL_CARD:
+    radio_lr1110->setRfSwitchTable(rfswitch_dio_pins_seeed, rfswitch_table_seeed);
+    break;
+  case SOFTRF_MODEL_POCKET:
+    radio_lr1110->setRfSwitchTable(rfswitch_dio_pins_elecrow, rfswitch_table_elecrow);
     break;
   }         // end of switch (hw_info.model)
 
-  if (rf_protocol->type == RF_PROTOCOL_P3I)
-      radio_lr1110->setDataShaping(RADIOLIB_SHAPING_1_0);
-  else // if (rf_protocol->type == RF_PROTOCOL_ADSL)
-      radio_lr1110->setDataShaping(RADIOLIB_SHAPING_0_5);
+  return true;
+}
 
-  rl_state = radio_lr1110->setEncoding(RADIOLIB_ENCODING_NRZ);
+static int16_t lr1110_begin(const rf_proto_desc_t *protocol_ptr)
+{
+  int16_t rl_state;
 
-  rl_state = radio_lr1110->setRxBoostedGainMode(true);
+  //bool high = (current_frequency > 1000.0f) ; /* above 1GHz */
+  // - not clear how RadioLib 8.x handles the "high" band
+  // - but this is of no importance for now, since we only use the low band
 
-  prev_protocol = rf_protocol;
+  switch (protocol_ptr->modulation_type)
+  {
+  case RF_MODULATION_TYPE_LORA:
+    rl_state = radio_lr1110->begin(LORAcfg);
+    if (rl_state != RADIOLIB_ERR_NONE)
+          return rl_state;
+    rl_state = radio_lr1110->explicitHeader();    // <<< not in physical layer
+    break;
+  //case RF_MODULATION_TYPE_2FSK:
+  default:
+    rl_state = radio_lr1110->beginGFSK(FSKcfg);
+    if (rl_state != RADIOLIB_ERR_NONE)
+          return rl_state;
+    //rl_state = radio_lr1110->fixedPacketLengthMode(pkt_size);  // <<< not in physical layer
+    //rl_state = radio_lr1110->setCRC(0);                        // <<< not in physical layer
+    rl_state = radio_lr1110->disableAddressFiltering();
 
-  radio_lr1110->setPacketReceivedAction(receive_handler);
+#if 0
+// can skip these here if can do this via phy->
+    if (protocol_ptr->type == RF_PROTOCOL_P3I)
+        radio_lr1110->setDataShaping(RADIOLIB_SHAPING_1_0);
+    else // if (protocol_ptr->type == RF_PROTOCOL_ADSL)
+        radio_lr1110->setDataShaping(RADIOLIB_SHAPING_0_5);
+
+    rl_state = radio_lr1110->setEncoding(RADIOLIB_ENCODING_NRZ);
+// through here
+#endif
+    rl_state = radio_lr1110->setRxBoostedGainMode(true);
+    break;
+  }
 
   return rl_state;
-}
-
-static uint8_t lr1110_receive(uint8_t *packet)
-{
-  int rl_state;
-
-  if (!receive_active) {
-    rl_state = lr1110_setup(curr_rx_protocol_ptr, false);
-    if (rl_state != RADIOLIB_ERR_NONE) {
-        Serial.println("lr1110_setup() error");
-        return 0;
-    }
-    receive_complete = false;
-    rl_state = radio_lr1110->startReceive();
-    if (rl_state != RADIOLIB_ERR_NONE) {
-        Serial.println("[LR1110] startReceive() error");
-        return 0;
-    }
-    receive_active = true;
-    return 0;
-  } else if (!receive_complete) {
-    return 0;
-  }
-
-  // a packet has arrived!
-
-  receive_complete = false;
-  receive_active = false;
-  receive_cb_count++;
-
-  RF_last_rssi = radio_lr1110->getRSSIint();
-
-  size_t length = pkt_size;
-  if (curr_rx_protocol_ptr->modulation_type == RF_MODULATION_TYPE_LORA)
-      length = radio_lr1110->getPacketLength();     // actual received length
-
-// readData() calls getPacketLength()
-// note: getPacketLength() for the LR1110 takes different arguments than for the sx1276!
-  //uint8_t offset = 0;
-  //uint8_t length = radio_lr1110->getPacketLength(true, &offset);
-  //if (length == 0) {
-  //    (void) radio_lr1110->finishReceive();
-  //    return 0;
-  //}
-
-  if (length > RADIOLIB_MAX_DATA_LENGTH)
-      length = RADIOLIB_MAX_DATA_LENGTH;
-  rl_state = radio_lr1110->readData(packet, length);
-  (void) radio_lr1110->finishReceive();
-
-  if (rl_state == RADIOLIB_ERR_PACKET_TOO_SHORT) {
-Serial.println("[LR1110] rx 0 bytes");
-      return 0;
-  } else if (rl_state != RADIOLIB_ERR_NONE) {
-Serial.print("[LR1110] rx readData() error ");
-Serial.println(rl_state);
-//Serial.print(", pkt_size=");
-//Serial.println(pkt_size);
-      return 0;
-  }
-
-if (settings->debug_flags & DEBUG_DEEPER2) {
-  Serial.print(F("rcvd "));
-  Serial.print(length);
-  Serial.print(F(" bytes, getRSSI(): "));
-  Serial.println(RF_last_rssi);
-}
-
-  return length;
-}
-
-static int16_t lr1110_transmit(uint8_t *packet, size_t length)
-{
-  int rl_state = lr1110_setup(curr_tx_protocol_ptr, true);
-
-  if (rl_state == RADIOLIB_ERR_NONE)
-      rl_state = radio_lr1110->transmit(packet, length,
-                           (uint8_t) 0, (uint8_t) curr_tx_protocol_ptr->air_time);
-
-  return (rl_state);
-}
-
-static void lr1110_shutdown()
-{
-  int rl_state = radio_lr1110->standby(RADIOLIB_LR11X0_STANDBY_RC);
-  rl_state = radio_lr1110->setTCXO(0);
-  rl_state = radio_lr1110->sleep(false, 0);
-  RadioSPI.end();
 }
 
 #endif /* LR11XX */
@@ -1778,7 +557,7 @@ static void lr1110_shutdown()
 
 #if defined(INCLUDE_LR2021)
 
-#include <fec.h>
+//#include <fec.h>
 
 /*
  * DF17 Rx optimization method:
@@ -1786,38 +565,58 @@ static void lr1110_shutdown()
  * 0 - without optimization
  * 1 - DF17 sync word
  * 2 - DF17 OOK detection word
- * 3 - corrected version
+ * 3 - enhanced version
  */
-#define OPT_DF17 3
+//#define OPT_DF17 3
 
-static bool lr2021_probe(void);
-static int16_t lr20xx_setup(const rf_proto_desc_t *, bool);
-static void lr20xx_setfreq(uint32_t);
-static uint8_t lr20xx_receive(uint8_t *packet)
-static int16_t lr20xx_transmit(uint8_t *packet, size_t length)
-static void lr20xx_shutdown(void);
+uint8_t opt_df17 = 0;
+
+// forward declaration
+static int16_t lr2021_begin(const rf_proto_desc_t *protocol_ptr);
+
 const rfchip_ops_t lr2021_ops = {
   RF_IC_LR2021,
   "LR2021",
-  //lr2021_probe,
-  //lr20xx_setfreq,
-  lr20xx_receive,
-  lr20xx_transmit,
-  lr20xx_shutdown
+  lr2021_begin
+};
+LR2021  *radio_lr2021;
+
+#if defined(ADD_ON_RADIO)
+LR2021  *radio2_lr2021;
+#endif
+
+//static uint64_t lr2021_eui_be = 0xdeadbeefdeadbeef;
+
+// the Seeed X1 RFswitch map is empty
+// can use it for any switchless module
+
+static const uint32_t rfswitch_dio_pins_seeed_x1[] = {
+    RADIOLIB_NC, RADIOLIB_NC,
+    RADIOLIB_NC, RADIOLIB_NC,
+    RADIOLIB_NC
 };
 
-LR2021  *radio_lr20xx;
+static const Module::RfSwitchMode_t rfswitch_table_seeed_x1[] = {
+    // mode
+    { LR2021::MODE_STBY,   { } },
+    { LR2021::MODE_RX,     { } },
+    { LR2021::MODE_TX,     { } },
+    { LR2021::MODE_RX_HF,  { } },
+    { LR2021::MODE_TX_HF,  { } },
+    LR2021::MODE_END_OF_TABLE,
+};
 
-//static uint64_t lr20xx_eui_be = 0xdeadbeefdeadbeef;
+#if 0
 
-mode_s_t rl_mode_s_state;
+// >>> not clear if either of these fit the production LR2021 module from LilyGo:
 
-static const uint32_t rfswitch_dio_pins_MXD8721[] = {
+/* LilyGO T-LR2021 V0.2 */
+static const uint32_t rfswitch_dio_pins_MXD8721_V02[] = {
     RADIOLIB_LR2021_DIO5, RADIOLIB_LR2021_DIO6,
     RADIOLIB_NC, RADIOLIB_NC, RADIOLIB_NC
 };
 
-static const Module::RfSwitchMode_t rfswitch_table_MXD8721[] = {
+static const Module::RfSwitchMode_t rfswitch_table_MXD8721_V02[] = {
     // mode                  DIO5  DIO6
     { LR2021::MODE_STBY,   { LOW,  LOW  } },
     { LR2021::MODE_RX,     { LOW,  HIGH } },
@@ -1827,68 +626,898 @@ static const Module::RfSwitchMode_t rfswitch_table_MXD8721[] = {
     LR2021::MODE_END_OF_TABLE,
 };
 
-// this function is called when a complete packet
-// is received by the module
-// IMPORTANT: this function MUST be 'void' type
-//            and MUST NOT have any arguments!
-#if defined(ESP8266) || defined(ESP32)
-  ICACHE_RAM_ATTR
+/* LilyGO T-LR2021 V0.3 */
+static const uint32_t rfswitch_dio_pins_MXD8721_V03[] = {
+    RADIOLIB_LR2021_DIO6, RADIOLIB_LR2021_DIO7,
+    RADIOLIB_LR2021_DIO8, RADIOLIB_LR2021_DIO10,
+    RADIOLIB_NC
+};
+
+static const Module::RfSwitchMode_t rfswitch_table_MXD8721_V03[] = {
+    // mode                  DIO6  DIO7  DIO8  DIO10
+    { LR2021::MODE_STBY,   { LOW,  LOW,  LOW,  LOW  } },
+    { LR2021::MODE_RX,     { LOW,  LOW,  HIGH, LOW  } },
+    { LR2021::MODE_TX,     { LOW,  LOW,  HIGH, LOW  } },
+    { LR2021::MODE_RX_HF,  { HIGH, LOW,  LOW,  HIGH } },
+    { LR2021::MODE_TX_HF,  { LOW,  HIGH, LOW,  HIGH } },
+    LR2021::MODE_END_OF_TABLE,
+};
+
 #endif
+
+static bool add_on_radio_pins_ok = false;
+
+void reserve_radio2_pins()
+{
+#if defined(ADD_ON_RADIO)
+    if (hw_info.model != SOFTRF_MODEL_PRIME_MK2)
+        return;
+    // cannot do the following in ESP32 setup() since it needs to read the settings:
+    uint8_t add_on_pins = (settings->rx2_type & 0x0F);
+    if (add_on_pins <= ADSB_RX_GNS5892)
+        return;
+    //radio2_pins.irq_dio = 11;       // edit to fit the add-on module
+    radio2_pins.rst  = 0;             // this may prevent LR2021 from resetting on power-on?
+    if (settings->rx2_type & 0x20)
+        radio2_pins.rst = radio_pins.rst;   // shared reset with the primary radio
+    radio2_pins.irq  = (hw_info.revision < 8 ? 36 : 39);    // T-Beam v0.x ? VP : VN
+    radio2_pins.nss  = 4;
+    radio2_pins.busy = 25;
+    if (add_on_pins < ADSB_RX_LR2021_4_VN_25_0) {
+                       // (add-on radio not sharing SPI bus with on-board radio)
+        if (ESP32_pin_reserved(25, false, "radio2 SCK"))   return;
+        if (ESP32_pin_reserved(13, false, "radio2 MISO"))  return;
+        if (ESP32_pin_reserved( 2, false, "radio2 MOSI"))  return;
+        radio2_pins.sck  = 25;
+        radio2_pins.miso = 13;
+        radio2_pins.mosi =  2;
+        radio2_pins.busy = 36;    // VP
+    }
+    switch (add_on_pins) {
+    case ADSB_RX_LR2021_HSPI_4_VN:   // 2  - pins 14,15 remain free (buzzer)
+        if (hw_info.revision < 8)
+            return;
+        //nss2   = 4;
+        radio2_pins.irq  = 39;    // VN
+        //busy2  = 36;
+        //reset2 = 0;
+        break;
+    case ADSB_RX_LR2021_HSPI_14_15:  // 3  - pins 4,VN remain free (ext GPS sans PPS)
+        if (hw_info.revision < 8)
+            return;
+        radio2_pins.nss  = 14;
+        radio2_pins.irq  = 15;
+        //busy2  = 36;
+        //reset2 = 0;
+        break;
+    case ADSB_RX_LR2021_HSPI_4_14:   // 4  - can work on V0.7, on v1.x 15,VN remain free
+        //nss2   = 4;
+        radio2_pins.irq  = 14;
+        //busy2  = 36;
+        //reset2 = 0;
+        break;
+    case ADSB_RX_LR2021_4_VN_25_0:   // 5
+        //nss2 = 4;
+        //irq2 = VN or VP
+        //busy2 = 25;   // precludes voice
+        //reset2 = 0;
+        // can still use a buzzer on pins 14,15 *and* ext GNSS on 13,2,VP, but no SD card
+        // on T-Beam v0.x cannot use buzzer (no pin 15) nor ext GNSS PPS (VP taken)
+        break;
+    case ADSB_RX_LR2021_4_VN_25_13:  // 6
+        //nss2 = 4;
+        //irq2 = VN or VP
+        //busy2 = 25;   // precludes voice
+        if (radio2_pins.rst == 0)
+            radio2_pins.rst = 13;    // precludes using 13,2 I2C for OLED etc
+        // can still use buzzer *or* ext GNSS on pins 14,15,VP, plus SD card on LORA pins + 0
+        // on T-Beam v0.x cannot use buzzer nor ext GNSS (no pin 15)
+        break;
+    case ADSB_RX_LR2021_2_15_14_13:  // 7
+        radio2_pins.nss  = 2;
+        radio2_pins.irq  = (hw_info.revision < 8 ? 25 : 15);
+        radio2_pins.busy = 14;
+        if (radio2_pins.rst == 0)
+            radio2_pins.rst = 13;    // precludes using 13,2 I2C for OLED etc
+        // ext GNSS or Serial2 on VN,4,VP + SD card on LORA pins + voice/strobe, but no buzzer
+        // on T-Beam v0.x cannot use voice/strobe nor ext GNSS PPS
+        break;
+    case ADSB_RX_LR2021_2_13_25_0:   // 8
+        radio2_pins.nss  = 2;
+        radio2_pins.irq  = 13;
+        //busy2 = 25;
+        //reset2 = 0;
+        break;
+    default:
+        return;   // add-on radio type not recognized (> 8)
+        break;
+    }
+    if (ESP32_pin_reserved(radio2_pins.nss,  false, "radio2 NSS"))  return;
+    digitalWrite(radio2_pins.nss, HIGH);     // prevent a glitch later
+    pinMode(radio2_pins.nss, OUTPUT);
+    if (ESP32_pin_reserved(radio2_pins.irq,  false, "radio2 IRQ"))  return;
+    if (radio2_pins.rst == radio_pins.rst) {
+        if (ESP32_pin_reserved(radio2_pins.rst, true, "radio2 RST (shared)"))  return;
+    } else {
+        if (ESP32_pin_reserved(radio2_pins.rst, false, "radio2 RST"))  return;
+    }
+    digitalWrite(radio2_pins.rst, HIGH);
+    pinMode(radio2_pins.rst, INPUT_PULLUP);
+    if (ESP32_pin_reserved(radio2_pins.busy, false, "radio2 BUSY"))  return;
+    add_on_radio_pins_ok = true;   // all the add-on radio pins got reserved successfully
+#endif
+}
+
+static int16_t lr2021_begin_ook(bool add_on)
+{
+#if RADIOLIB_DEBUG_BASIC
+    if (add_on)
+        Serial.print(F("[add-on]"));
+    Serial.println(F("[lr2021] Initializing OOK"));
+#endif
+
+#if defined(ADD_ON_RADIO)
+    LR2021 *radio = (add_on? radio2_lr2021 : radio_lr2021);
+#else
+    LR2021 *radio = radio_lr2021;
+#endif
+    if (radio == NULL)
+        return RADIOLIB_ERR_CHIP_NOT_FOUND;
+
+uint32_t time0 = millis();
+
+    OOKcfg.frequency = prev_frequency = current_frequency = 1090000000;
+    OOKcfg.bitRate = 2000000;
+    OOKcfg.receiverBandwidth = 3076000;
+    OOKcfg.power = -9;
+    OOKcfg.preambleLength = 16;
+
+//if (phy2->warmStart != RADIOLIB_BEGIN_HOT) {
+//Serial.println("...calling radio->beginOOK(not HOT)");
+//}
+    int16_t rl_state = radio->beginOOK(OOKcfg);
+    if (rl_state != RADIOLIB_ERR_NONE)
+        return rl_state; 
+
+    if (radio->warmStart != RADIOLIB_BEGIN_HOT) {
+        // >>> use the Seeed X1 RFswitch tables which are for switchless designs
+        radio->setRfSwitchTable(rfswitch_dio_pins_seeed_x1, rfswitch_table_seeed_x1);
+    }
+
+uint32_t time1 = millis();
+
+    //if (protocol_ptr->preamble_size > 0)
+    //  rl_state = radio->setPreambleLength(protocol_ptr->preamble_size * 8);
+    //radio->setPreambleLength(16);   // the RadioLib example does this (needed for rx?) - already done in beginOOK()
+
+    //rl_state = radio->setDataShaping(RADIOLIB_SHAPING_NONE);   irrelevant since no tx?  also done in beginOOK()
+
+    // best to optimize for strong signals (close enough to matter for collision avoidance)
+    uint8_t gain = (settings->gain1090 & 0x0F);
+    if (gain > 13)  gain = 0;
+    uint8_t boost = ((settings->gain1090 & 0x70) >> 4);
+    //if (boost > 7)  boost = 0;
+    rl_state  = radio->setGain(gain);    // 1 to 13, where 13 is highest gain, 0 to enable AGC
+    rl_state += radio->setRxBoostedGainMode(boost);     // 0 (disabled) to 7 (maximum boost)
+
+
+uint32_t time2 = millis();
+
+    opt_df17 = settings->set1090 & 0x07;
+
+#if defined(ADD_ON_RADIO)
+    size_t pktsize = (add_on? pkt_size2 : pkt_size);
+#else
+    size_t pktsize = pkt_size;
+#endif
+
+//#if OPT_DF17 == 0
+if (opt_df17 == 0) {
+    // RF_PAYLOAD_INVERTED, whitening = RF_WHITENING_MANCHESTER:
+    rl_state += radio->setEncoding(RADIOLIB_ENCODING_MANCHESTER_INV);
+    rl_state += radio->setCRC(3, 0, 0x1FFF409UL, false);
+    pktsize -= 3;       // 11 bytes, since the CRC is implicit   
+//#else
+} else {
+    rl_state += radio->setCRC(0);    /* CRC is driven by software */
+    // use software Manchester decoding
+    // 112 bits is 14 bytes, 28 bytes Manchester encoded
+    pktsize += pktsize;   // 28 bytes
+//#if OPT_DF17 == 3
+if (opt_df17 == 3) {
+    pktsize -= 2;       // 26 bytes, since the leading 95A6 are implicit   
+//#else
+} else {
+    pktsize -= 1;       // 27 bytes
+}
+//#endif
+    rl_state += radio->setEncoding(RADIOLIB_ENCODING_NRZ);
+}
+//#endif /* OPT_DF17 == 0 */
+
+//    rl_state = radio->setWhitening(false);
+
+/*
+if (settings->debug_flags & DEBUG_ADSB) {
+Serial.print("OOK fixedPacketLengthMode(");
+Serial.print(pktsize);
+Serial.println(")");
+}
+*/
+    rl_state += radio->fixedPacketLengthMode(pktsize);
+
+    uint8_t df17_sync_word[1];
+
+//#if OPT_DF17 == 0
+if (opt_df17 == 0) {
+    // ADS-B preamble 0x0285, no sync word
+    // - triggers on any ADS-B message type
+    // - problematic with strong signals
+    rl_state += radio->setSyncWord(NULL, (size_t) 0);
+    rl_state += radio->ookDetector(0x0285, 16, 0, false, false, 0);
+    //rl_state = radio->setGain(13);
+}
+//#endif /* OPT_DF17 == 0 */
+
+//#if OPT_DF17 == 1
+else if (opt_df17 == 1) {
+    // ADS-B preamble 0x0285, plus sync word specific to DF = 16 or 17
+    // - still problematic with strong signals
+    df17_sync_word[0] = 0x95;
+    rl_state += radio->setSyncWord(df17_sync_word, (size_t) 1);
+    rl_state += radio->ookDetector(0x0285, 16, 0, false, false, 0);
+    //rl_state = radio->setGain(0);
+}
+//#endif /* OPT_DF17 == 1 */
+
+//#if OPT_DF17 == 2
+else if (opt_df17 == 2) {
+    // https://blog.z2labs.io/article/plane-spotting-with-semtechs-lr2021-
+    // - the A902 encodes (in reverse bit order) the second half of the ADS-B preamble,
+    //   plus the first half (0x8, encoded 0x95) of the first byte of the true payload
+    // - specific to DF = 16 or 17
+    rl_state += radio->setSyncWord(NULL, (size_t) 0);
+    rl_state += radio->ookDetector(0xA902, 16, 0, false, false, 0);
+    //rl_state = radio->setGain(0);
+}
+//#endif /* OPT_DF17 == 2 */
+
+//#if OPT_DF17 == 3
+else if (opt_df17 == 3) {
+    // https://blog.z2labs.io/article/plane-spotting-with-semtechs-lr2021-
+    // same as OPT_DF17 == 2 but also use second nibble as sync word
+    // - this is specific to DF=17 *and* CA=5
+    // - meaning: Level 2+ transponder, airborne
+    df17_sync_word[0] = 0xA6;
+    // - encoded second half (0xD) of the first byte of the true payload
+    rl_state += radio->setSyncWord(df17_sync_word, (size_t) 1);
+    rl_state += radio->ookDetector(0xA902, 16, 0, false, false, 0);
+    // - the A902 encodes (in reverse bit order) the second half of the ADS-B preamble,
+    //   plus the first half (0x8, encoded 0x95) of the first byte of the true payload
+    // - the pattern length may need to be specified as 1 less than the full length of 16?
+    //rl_state = radio->setGain(0);
+}
+//#endif /* OPT_DF17 == 3 */
+
+    static int16_t threshold_cached = -320;   // if HOT use the cached value
+
+    if (radio->warmStart != RADIOLIB_BEGIN_HOT) {
+
+        // measure current noise floor and add some margin
+        // use this value to set the signal detection threshold
+        delay(5);
+        int rssi = (int) radio->getRSSI(false);
+        delay(1);
+        rssi += (int) radio->getRSSI(false);
+        delay(1);
+        rssi += (int) radio->getRSSI(false);
+        delay(1);
+        rssi += (int) radio->getRSSI(false);
+        rssi >>= 2;
+        Serial.print("begin_ook():  noise level=");
+        Serial.print(rssi);
+        Serial.print("  gain1090=");
+        Serial.print(settings->gain1090);
+        Serial.print(" set1090=");
+        Serial.print(settings->set1090);
+        Serial.print("   ADSB_packets: ");
+        Serial.println(adsb_packets_counter);
+
+#if 0
+        threshold_cached = -320;
+        if (gain != 0)  // not AGC
+            threshold_cached -= 4 * (int16_t)gain;
+#else
+        int16_t threshold = rssi + 3;
+        if (rssi < -80)
+            threshold += (-80 - rssi)/4;
+        threshold_cached = (3*threshold_cached + 4*threshold) / 4;   // running average
+        Serial.print(F("[LR2021] OOK Detection threshold: "));
+        Serial.print(threshold_cached/4);
+        Serial.println(F(" dBm"));
+#endif
+    }
+
+    rl_state += radio->setOokDetectionThreshold(threshold_cached/4);
+
+#if 0
+// copied from upstream SoftRF...
+#define RADIOLIB_LR2021_REG_OOK_QUIRK   (0xF30150)
+#define RADIOLIB_LR2021_REG_CRC_QUIRK   (0xF30844)
+#if RADIOLIB_DEBUG_BASIC
+    Serial.print("REG [0xF30150] = ");
+    Serial.println(lr2021_readRegMem32(RADIOLIB_LR2021_REG_OOK_QUIRK), HEX);
+    Serial.print("REG [0xF30844] = ");
+    Serial.println(lr2021_readRegMem32(RADIOLIB_LR2021_REG_CRC_QUIRK), HEX);
+#endif
+    lr2021_writeRegMemMask32(RADIOLIB_LR2021_REG_OOK_QUIRK, 0x000000FF, 0x18);
+// ... through here
+#endif
+
+if (settings->debug_flags & 0x20)
+Serial.printf("lr2021_begin_ook() duration ms: %d (%d + %d + %d)\r\n", millis()-time0, time1-time0, time2-time1, millis()-time2);
+
+    return rl_state;
+}
+
+static bool add_on_lr2021_probe()
+{
+#if defined(ADD_ON_RADIO)
+    if (hw_info.model != SOFTRF_MODEL_PRIME_MK2)
+        return false;
+    uint8_t add_on_pins = (settings->rx2_type & 0x0F);
+    if (add_on_pins <= ADSB_RX_GNS5892)
+        return false;
+    if (! add_on_radio_pins_ok) {
+        Serial.println("pins not available, aborting add-on radio probe");
+        return false;
+    }
+    //Vtcxo = RadioLibTCXOVoltage_t::Voltage1V6; // LilyGo LR2021 module has TCXO
+    //Vtcxo = RadioLibTCXOVoltage_t::VoltageNone;  // Waveshare Core2021 does not
+    radio2_pins.Vtcxo = (settings->rx2_type & 0x40)? Voltage1V6 : VoltageNone;
+    Serial.print("probing for add-on LR2021 on CS=");
+    Serial.print(radio2_pins.nss);
+    Serial.print(" IRQ=");
+    Serial.print(radio2_pins.irq);
+    Serial.print(" RST=");
+    Serial.print(radio2_pins.rst);
+    Serial.print(" BUSY=");
+    Serial.print(radio2_pins.busy);
+    Serial.print(" - rx2_type=");
+    Serial.println(settings->rx2_type, HEX);
+    if (add_on_pins < ADSB_RX_LR2021_4_VN_25_0) {
+        if (radio2_pins.sck == SOC_UNUSED_PIN)   return false;
+        //digitalWrite(radio2_pins.nss, HIGH);     // did INPUT_PULLUP in ESP32_setup()
+        //pinMode(radio2_pins.nss, OUTPUT);
+        Radio2SPI.begin(radio2_pins.sck, radio2_pins.miso, radio2_pins.mosi, radio2_pins.nss);
+        mod2 = new Module(radio2_pins.nss, radio2_pins.irq, radio2_pins.rst, radio2_pins.busy, Radio2SPI);
+    } else {
+        // shared SPI bus with on-board radio
+        mod2 = new Module(radio2_pins.nss, radio2_pins.irq, radio2_pins.rst, radio2_pins.busy, RadioSPI);
+    }
+    radio2_lr2021 = new LR2021(mod2);
+    radio2_lr2021->tcxoVoltage = radio2_pins.Vtcxo;
+    radio2_lr2021->irqDioNum = radio2_pins.irq_dio;
+    //pkt_size2 = 14;    // for lr2021_begin_ook()
+    radio2_lr2021->warmStart = RADIOLIB_BEGIN_COLD;
+    //int state = radio2_lr2021->beginOOK(OOKcfg);
+    int state = lr2021_begin_ook(true);
+    if (state == RADIOLIB_ERR_NONE) {
+        Serial.println(F("Found add-on LR2021"));
+        //(void)radio2_lr2021->setCRC(0);
+        radio2_lr2021->warmStart = RADIOLIB_BEGIN_HOT;
+        if ((settings->rx2_type & 0x80) == 0          // use both main and add-on radios
+         && (settings->rx2_type & 0x20) != 0)         // shared reset pin
+            main_radio_was_reset = true;
+    } else {
+        //Serial.println(F("did not find add-on LR2021"));
+        Serial.print(F("did not find add-on LR2021 - error code "));
+        Serial.println(state);
+        delete radio2_lr2021;
+        delete mod2;
+        return false;
+    }
+    return true;
+#else
+    return false;
+#endif
+}
 
 static bool lr2021_probe()
 {
-  uint32_t irq  = (lmic_pins.dio[0] == LMIC_UNUSED_PIN) ? RADIOLIB_NC : lmic_pins.dio[0];
-  uint32_t busy = (lmic_pins.busy   == LMIC_UNUSED_PIN) ? RADIOLIB_NC : lmic_pins.busy;
-  mod = new Module(lmic_pins.nss, irq, lmic_pins.rst, busy, RadioSPI);
-  radio_lr20xx = new LR2021(mod);
-  float freq = 0.000001f * (float) RF_FreqPlan.getChanFrequency(0);
-  int state = radio_lr20xx->beginGFSK(freq, 4.8f, 5.0f, 153.8f, 10, 16, Vtcxo);
+  // primary radio
+  switch (hw_info.model)
+  {
+  case SOFTRF_MODEL_CARD_MK3:    // Seeed X1
+    radio_pins.Vtcxo = RadioLibTCXOVoltage_t::Voltage1V6;
+    break;
+  case SOFTRF_MODEL_PRIME_MK2:
+    // T-Beam with Lilygo LR2021 module on main board (has TCXO)
+    // (or with any other module that can use DIO11)
+    radio_pins.Vtcxo = RadioLibTCXOVoltage_t::Voltage1V6;   // LilyGo LR2021 module has TCXO
+  //radio_pins.Vtcxo = RadioLibTCXOVoltage_t::VoltageNone;  // Waveshare Core2021 does not
+    break;
+   default:
+    radio_pins.Vtcxo = RadioLibTCXOVoltage_t::VoltageNone;
+    break;
+  }
+
+  // radio_pins.irq is the MCU GPIO pin to use for IRQ
+  // radio_pins.dio is the radio DIO pin to use for IRQ
+  // on the T-Beam GPIO pin 33 is connected to the DIO11 pin on the Lilygo LR2021 module
+  // for the X1 we set irq to the GPIO pin connected to the DIO8 pin of the module
+  Serial.print("probing for LR2021 on CS=");
+  Serial.print(radio_pins.nss);
+  Serial.print(" IRQ=");
+  Serial.print(radio_pins.irq);
+  Serial.print(" RST=");
+  Serial.print(radio_pins.rst);
+  Serial.print(" BUSY=");
+  Serial.println(radio_pins.busy);
+  mod = new Module(radio_pins.nss, radio_pins.irq, radio_pins.rst, radio_pins.busy, RadioSPI);
+  radio_lr2021 = new LR2021(mod);
+  // set the DIO number within the LR2021 to use for IRQ
+  radio_lr2021->irqDioNum = radio_pins.irq_dio;
+  radio_lr2021->tcxoVoltage = radio_pins.Vtcxo;
+  FSKcfg.frequency = RF_FreqPlan.getChanFrequency(0);
+  FSKcfg.bitRate = 38400;
+  FSKcfg.frequencyDeviation = 12500;
+  FSKcfg.receiverBandwidth = 125000;
+  FSKcfg.power = 10;
+  FSKcfg.preambleLength = 16;
+#if defined(ADD_ON_RADIO)
+  if (main_radio_was_reset)
+      radio_lr2021->warmStart = RADIOLIB_BEGIN_WARM;  // in the unlikely case of add-on on top of LR2021
+  else
+#endif
+      radio_lr2021->warmStart = RADIOLIB_BEGIN_COLD;
+  int state = radio_lr2021->beginGFSK(FSKcfg);
+  (void)radio_lr2021->setCRC(0);
   if (state == RADIOLIB_ERR_NONE) {
     Serial.println(F("Found LR2021"));
   } else {
     Serial.println(F("did not find LR2021"));
-    delete radio_lr20xx;
+    delete radio_lr2021;
     delete mod;
     return false;
   }
+  radio_lr2021->setRfSwitchTable(rfswitch_dio_pins_seeed_x1, rfswitch_table_seeed_x1);
   return true;
 }
 
-static void lr20xx_setfreq(uint32_t ifreq)
+static int16_t lr2021_begin(const rf_proto_desc_t *protocol_ptr)
+{
+  int16_t rl_state;
+
+  //bool high = (current_frequency > 1500.0f) ; /* above 1GHz */
+  // - not clear how RadioLib 8.x handles the "high" band
+  // - but this is of no importance for now, since we only use the low band
+
+  switch (protocol_ptr->modulation_type)
+  {
+  case RF_MODULATION_TYPE_LORA:
+
+    rl_state = radio_lr2021->begin(LORAcfg);
+    if (rl_state != RADIOLIB_ERR_NONE)
+          return rl_state;
+
+    // optimize for both weak and strong signals
+    rl_state = radio_lr2021->setGain(0);  // 1 to 13, where 13 is highest gain, 0 to enable AGC
+    rl_state = radio_lr2021->setRxBoostedGainMode(7);   // 0 (disabled) to 7 (maximum boost)
+
+    radio_lr2021->explicitHeader();    // <<< not in physical layer
+
+    break;
+    // end of case LORA
+
+  case RF_MODULATION_TYPE_PPM:   // OOK, for ADS-B ES1090
+
+//if (phy2->warmStart != RADIOLIB_BEGIN_HOT) {
+//Serial.println("...calling lr2021_begin_ook(not HOT)");
+//}
+    rx1090found = 2;
+    rl_state = lr2021_begin_ook( /* add_on = */ false);
+    if (rl_state == RADIOLIB_ERR_NONE)
+        rx1090found = 1;
+
+    break;
+
+  //case RF_MODULATION_TYPE_2FSK:
+  default:
+
+    rl_state = radio_lr2021->beginGFSK(FSKcfg);
+    if (rl_state != RADIOLIB_ERR_NONE)
+          return rl_state;
+
+    // optimize for both weak and strong signals
+    rl_state = radio_lr2021->setGain(0);  // 1 to 13, where 13 is highest gain, 0 to enable AGC
+    rl_state = radio_lr2021->setRxBoostedGainMode(7);   // 0 (disabled) to 7 (maximum boost)
+
+    rl_state = radio_lr2021->disableAddressFiltering();
+    //rl_state = radio_lr2021->fixedPacketLengthMode(pkt_size);  // <<< not in physical layer
+    //rl_state = radio_lr2021->setCRC(0);                        // <<< not in physical layer
+
+    break;   // end of case FSK
+
+  }  // end of switch (protocol_ptr->modulation_type)
+
+  return rl_state;
+}
+
+#endif // defined(INCLUDE_LR2021)
+
+
+/******************************************************/
+
+
+// shared physical-layer code for all radio types:
+
+void rf_chip_setfreq()
 {
     if (receive_active) {
-      (void) radio_lr20xx->finishReceive();
+      (void) phy->finishReceive();
       receive_active = false;
     }
 
-    int rl_state = radio_lr20xx->setFrequency(0.000001f * (float) ifreq);
+//#if RADIOLIB_DEBUG_BASIC
+//Serial.print("rf_chip_setfreq(");
+//Serial.print(current_frequency);
+//Serial.println(")");
+//#endif
+
+    int16_t rl_state = phy->setFrequency(current_frequency);
+    prev_frequency = current_frequency;
+    if (rl_state != RADIOLIB_ERR_NONE) {
 #if RADIOLIB_DEBUG_BASIC
-    if (rl_state == RADIOLIB_ERR_INVALID_FREQUENCY) {
-      Serial.println(F("[LR20XX] Selected frequency is invalid for this module!"));
-      return;
+        if (rl_state == RADIOLIB_ERR_INVALID_FREQUENCY)
+            Serial.println(F("Selected frequency is invalid for this module!"));
+        else
+            Serial.println(F("setFrequency() error!"));
+#endif
+        prev_frequency = 0;
     }
+}
+
+#if defined(ADD_ON_RADIO)
+int16_t add_on_rf_chip_setup()
+{
+  int16_t rl_state;
+
+  if (receive2_active) {
+      rl_state = phy2->finishReceive();   // does a standby() and clearIrqStatus()
+      if (rl_state != RADIOLIB_ERR_NONE) {
+          //Serial.println(F("RadioLib standby() error!"));
+          return rl_state;
+      }
+      receive2_active = false;
+  }
+
+  // for now the add-on RF chip only receives ADS-B protocol
+  const rf_proto_desc_t *protocol_ptr = &es1090_proto_desc;
+
+  pkt_size2 = protocol_ptr->payload_offset + protocol_ptr->payload_size +
+                      protocol_ptr->crc_size;      // 0 + 11 + 3 = 14
+
+  if (pkt_size2 > RADIOLIB_MAX_DATA_LENGTH)
+      pkt_size2 = RADIOLIB_MAX_DATA_LENGTH;
+
+  // once in a while do a complete re-setup of the radio in case it's in a bad state
+
+  if (protocol_ptr == add_on_prev_protocol && radio_setup_time != 0xFFFFFFFF) {
+    // no need to re-setup anything
+    return RADIOLIB_ERR_NONE;
+  }
+
+  add_on_prev_protocol = NULL;   // will be set later
+
+  if (radio_setup_time == 0xFFFFFFFF) {
+      Serial.println("Re-setting-up add-on radio");
+      phy2->warmStart = RADIOLIB_BEGIN_COLD;
+      if ((settings->rx2_type & 0x20) != 0)         // shared reset pin
+          main_radio_was_reset = true;
+  }
+
+  // prev_ook = ...
+
+  switch (protocol_ptr->modulation_type) {
+
+#if defined(INCLUDE_LR2021)
+// for now the only add-on radio supported is LR2021, and only receiving ADS-B
+
+  case RF_MODULATION_TYPE_PPM:   // OOK, for ADS-B ES1090
+
+    //if (! prev_ook) {
+
+        rx1090found = 2;
+        rl_state = lr2021_begin_ook( /* add_on = */ true);
+        if (rl_state != RADIOLIB_ERR_NONE) {
+          Serial.print(F("add-on OOK begin() failed, code "));
+          Serial.println((int16_t) rl_state);
+          radio_setup_time = 0xFFFFFFFF;   // trigger a full cold re-setup of the radio(s)
+          return rl_state;
+        }
+        rx1090found = 1;
+        phy2->warmStart = RADIOLIB_BEGIN_HOT;
+
+    //}
+
+    break;    // end of case OOK
+#endif  // LR2021
+
+    default:
+      return RADIOLIB_ERR_UNSUPPORTED;
+    break;
+  }
+
+  add_on_prev_protocol = protocol_ptr;
+  return RADIOLIB_ERR_NONE;
+}
+#endif  // ADD_ON_RADIO
+
+void rf_chip_setRxBandwidth(uint32_t bw)
+{
+#if defined(INCLUDE_SX127X)
+    if (rf_chip->type == RF_IC_SX1276) {
+        (void)radio_sx1276->setRxBandwidth(bw);
+        return;
+    }
+#endif
+#if defined(INCLUDE_SX126X)
+    if (rf_chip->type == RF_IC_SX1262) {
+        (void)radio_sx1262->setRxBandwidth(bw);
+        return;
+    }
+#endif
+#if defined(INCLUDE_LR11X0)
+    if (rf_chip->type == RF_IC_LR1110) {
+        (void)radio_lr1110->setRxBandwidth(bw);
+        return;
+    }
+#endif
+#if defined(INCLUDE_LR2021)
+    if (rf_chip->type == RF_IC_LR2021)
+        (void)radio_lr2021->setRxBandwidth(bw);
 #endif
 }
 
-static int16_t lr20xx_setup(const rf_proto_desc_t *rf_protocol, bool tx)
+void rf_chip_fixedPacketLengthMode(uint8_t pkt_size)
 {
-  //static const rf_proto_desc_t *prev_protocol = NULL;
+#if defined(INCLUDE_SX127X)
+    if (rf_chip->type == RF_IC_SX1276) {
+        (void)radio_sx1276->fixedPacketLengthMode(pkt_size);
+        return;
+    }
+#endif
+#if defined(INCLUDE_SX126X)
+    if (rf_chip->type == RF_IC_SX1262) {
+        (void)radio_sx1262->fixedPacketLengthMode(pkt_size);
+        return;
+    }
+#endif
+#if defined(INCLUDE_LR11X0)
+    if (rf_chip->type == RF_IC_LR1110) {
+        (void)radio_lr1110->fixedPacketLengthMode(pkt_size);
+        return;
+    }
+#endif
+#if defined(INCLUDE_LR2021)
+    if (rf_chip->type == RF_IC_LR2021)
+        (void)radio_lr2021->fixedPacketLengthMode(pkt_size);
+#endif
+}
+
+void rf_chip_setCRC(uint8_t len)
+{
+#if defined(INCLUDE_SX127X)
+        if (rf_chip->type == RF_IC_SX1276) {
+            if (len == 0) {
+                (void)radio_sx1276->setCRC(false);
+                (void)radio_sx1276->setCrcFiltering(false);
+            } else {
+                (void)radio_sx1276->setCRC(true);          // RadioLib default
+                (void)radio_sx1276->setCrcFiltering(true);
+            }
+            return;
+        }
+#endif
+#if defined(INCLUDE_SX126X)
+        if (rf_chip->type == RF_IC_SX1262) {
+            (void)radio_sx1262->setCRC(len);
+            return;
+        }
+#endif
+#if defined(INCLUDE_LR11X0)
+        if (rf_chip->type == RF_IC_LR1110) {
+            (void)radio_lr1110->setCRC(len);
+            return;
+        }
+#endif
+#if defined(INCLUDE_LR2021)
+        if (rf_chip->type == RF_IC_LR2021)
+            (void)radio_lr2021->setCRC(len);
+#endif
+}
+
+int32_t rf_chip_getFrequencyError(uint8_t modulation)
+{
+#if defined(INCLUDE_SX127X)
+        if (rf_chip->type == RF_IC_SX1276
+            && (modulation == RF_MODULATION_TYPE_LORA || modulation == RF_MODULATION_TYPE_2FSK)) {
+            return radio_sx1276->getFrequencyError();
+        }
+#endif
+#if defined(INCLUDE_SX126X)
+        if (rf_chip->type == RF_IC_SX1262
+            && modulation == RF_MODULATION_TYPE_LORA) {
+            int32_t rfe = radio_sx1262->getFrequencyError();
+//if (settings->debug_flags)
+Serial.printf("sx1262 getFrequencyError() = %d Hz\r\n", rfe);
+            return rfe;
+        }
+#endif
+#if defined(INCLUDE_LR11X0)
+        //if (rf_chip->type == RF_IC_LR1110) {  // not supported
+        //    return 0;
+        //}
+#endif
+#if defined(INCLUDE_LR2021)
+        if (rf_chip->type == RF_IC_LR2021
+            && modulation == RF_MODULATION_TYPE_LORA) {
+            return radio_lr2021->getFrequencyError();
+        }
+#endif
+    return 0;
+}
+
+int16_t rf_chip_begin(const rf_proto_desc_t *protocol_ptr)
+{
+#if defined(ADD_ON_RADIO)
+    // phy->warmStart may have been preset to COLD
+    if (main_radio_was_reset) {
+      // sx1276 does not use the BUSY pin!
+      // assume the on-board sx1276 is done resetting by the time the add-on reset & begin() is done
+      if (rf_chip->type != RF_IC_SX1276) {
+        delay(10);
+        uint32_t start = millis();
+        while (radio_pins.busy != SOC_UNUSED_PIN && digitalRead(radio_pins.busy) == HIGH) {
+            delay(10);
+            if (millis() > start + 800) {
+                Serial.println("on-board radio BUSY pin timeout after reset!");
+                return(RADIOLIB_ERR_SPI_CMD_TIMEOUT);
+            }
+        }
+if (settings->debug_flags)
+Serial.printf("rf_chip_begin() busy duration: %d ms\r\n", 10 + millis() - start);
+      }
+      main_radio_was_reset = false;
+      phy->warmStart = RADIOLIB_BEGIN_WARM;   // since was already reset
+    }
+#else
+
+#endif
+//if (phy->warmStart != RADIOLIB_BEGIN_HOT) {
+//Serial.println("...calling rf_chip->begin(not HOT)");
+//}
+    int16_t rl_state = rf_chip->begin(protocol_ptr);
+    if (rl_state == RADIOLIB_ERR_NONE) {
+        // once done a COLD or WARM begin(), do future begin()s HOT (quick)
+        phy->warmStart = RADIOLIB_BEGIN_HOT;
+    } else {
+        Serial.println("rf_chip->begin() failed, will do a cold re-setup");
+        radio_setup_time = 0xFFFFFFFF;   // trigger a full cold re-setup of the radio(s)
+    }
+    return rl_state;
+}
+
+int16_t rf_chip_setup(const rf_proto_desc_t *protocol_ptr, bool tx)
+{
   static bool prev_tx = false;
+  int16_t rl_state;
 
-  int rl_state;
+  uint32_t time0 = millis();
 
-  if (rf_protocol == prev_protocol) {    // no need to re-setup everything
+  if (receive_active) {
+      rl_state = phy->finishReceive();   // does a standby() and clearIrqStatus()
+      if (rl_state != RADIOLIB_ERR_NONE) {
+          Serial.println(F("RadioLib standby() error!"));
+          return rl_state;
+      }
+      receive_active = false;
+  }
+
+  uint32_t time1 = millis();
+
+//bool re_set = (radio_setup_time == 0xFFFFFFFF);
+
+  if (radio_setup_time == 0xFFFFFFFF) {
+#if defined(ADD_ON_RADIO)
+      if (phy2 != NULL)
+          rl_state = add_on_rf_chip_setup();   // reset add-on before main
+      if (main_radio_was_reset == false)      // else it is WARM
+          phy->warmStart = RADIOLIB_BEGIN_COLD;
+#else
+      phy->warmStart = RADIOLIB_BEGIN_COLD;
+#endif
+      prev_protocol = NULL;           // ensure rf_chip_begin() is called below
+      radio_setup_time = millis();    // anticipating non-HOT begin() soon
+  }
+
+  uint32_t time2 = millis();
+
+  pkt_size = protocol_ptr->payload_offset + protocol_ptr->payload_size +
+                      protocol_ptr->crc_size;
+
+/*
+if (re_set) {
+if (settings->debug_flags) {
+Serial.print("rf_chip_setup()... prot=");
+Serial.print(protocol_ptr->type, HEX);
+Serial.print("  pkt_size=");
+Serial.print(pkt_size);
+Serial.print("  tx=");
+Serial.println(tx);
+}
+}
+*/
+
+  if (protocol_ptr->type != RF_PROTOCOL_ADSB_1090
+        && protocol_ptr->whitening == RF_WHITENING_MANCHESTER && use_hardware_manchester == false )
+      pkt_size += pkt_size;
+
+  if (pkt_size > RADIOLIB_MAX_DATA_LENGTH)
+      pkt_size = RADIOLIB_MAX_DATA_LENGTH;
+
+  bool prev_lora = (prev_protocol != NULL && prev_protocol->modulation_type == RF_MODULATION_TYPE_LORA);
+  bool prev_fsk  = (prev_protocol != NULL && prev_protocol->modulation_type == RF_MODULATION_TYPE_2FSK);
+#if defined(INCLUDE_LR2021)
+  bool prev_ook  = (prev_protocol != NULL && prev_protocol->modulation_type == RF_MODULATION_TYPE_PPM);
+#endif
+
+  uint16_t preamble_size_tx;  // for FSK, as bits, while protocol->preamble_size is bytes
+  uint16_t preamble_size_rx;
+  uint8_t *syncword;
+  uint8_t syncword_size;
+  if (protocol_ptr->modulation_type == RF_MODULATION_TYPE_2FSK) {
+      syncword = (uint8_t *) protocol_ptr->syncword;
+      syncword_size = protocol_ptr->syncword_size;
+      if (tx == false) {   // for rx skip some leading sync bytes
+          syncword += protocol_ptr->syncword_skip;
+          syncword_size -= protocol_ptr->syncword_skip;
+      }
+      if (protocol_ptr->type == RF_PROTOCOL_P3I) {
+          preamble_size_tx = (uint16_t)protocol_ptr->preamble_size << 3;
+          preamble_size_rx = 16;   // what Pawel uses
+      } else {
+          preamble_size_tx = (uint16_t)protocol_ptr->preamble_size << 3;
+          if (rf_chip->type == RF_IC_SX1276)
+              preamble_size_rx = 8;    // 0 doesn't work on the sx1276 ?
+          else
+              preamble_size_rx = 0;    // what Pawel uses on sx1262
+      }
+  }
+
+  if (protocol_ptr == prev_protocol) {    // no need to re-setup everything
+    if (current_frequency != prev_frequency)
+        rf_chip_setfreq();
     if (tx == prev_tx)
         return RADIOLIB_ERR_NONE;
-    // only tx changed, only need to change sync word if FSK
-    if (rf_protocol->modulation_type == RF_MODULATION_TYPE_2FSK) {
-      uint8_t *syncword = (uint8_t *) rf_protocol->syncword;
-      uint8_t syncword_size = rf_protocol->syncword_size;
-      if (tx == false) {   // for rx skip some leading sync bytes
-          syncword += rf_protocol->syncword_skip;
-          syncword_size -= rf_protocol->syncword_skip;
+    // only tx changed, only need to change sync word (and preamble size) if FSK
+    if (protocol_ptr->modulation_type == RF_MODULATION_TYPE_2FSK) {
+      phy->setSyncWord(syncword, syncword_size);
+      /*
+      if (rf_chip->type == RF_IC_SX1276) {
+          // sx1276 only accepts one preamble-length parameter
+          // - modified SX127x.cpp to setup PreambleDetectorSize
+          if (tx)
+              phy->setPreambleLength(preamble_size_tx);
+          else
+              phy->setPreambleLength(preamble_size_rx);
       }
-      rl_state = radio_lr20xx->setSyncWord(syncword, (size_t) syncword_size);
+      */
+    } else if (protocol_ptr->modulation_type == RF_MODULATION_TYPE_LORA) {
+      //phy->explicitHeader();    // <<< not in physical layer
+      // <<< work around a bug that clobbered the header type on each tx
+      // <<< can remove this once RadioLib is updated to 8.x
     }
     prev_tx = tx;
     return RADIOLIB_ERR_NONE;
@@ -1897,494 +1526,650 @@ static int16_t lr20xx_setup(const rf_proto_desc_t *rf_protocol, bool tx)
   prev_protocol = NULL;   // will be set later
   prev_tx = tx;
 
-  uint32_t frequency = RF_FreqPlan.getChanFrequency(0);
-  bool high = (frequency >= 1500000000) ; /* above 1.5 GHz */
-
-  float br, fdev, bw;
-  switch (rf_protocol->modulation_type)
+  switch (protocol_ptr->modulation_type)
   {
   case RF_MODULATION_TYPE_LORA:
+  
+    if (prev_lora) {
 
-    rl_state = radio_lr20xx->setModem(RADIOLIB_MODEM_LORA);
-    delay(1);
-    rl_state = radio_lr20xx->setTCXO(Vtcxo);
+        if (current_frequency != prev_frequency)
+            rf_chip_setfreq();                   // otherwise will be done in begin()
 
-    switch (RF_FreqPlan.Bandwidth)
-    {
-    case RF_RX_BANDWIDTH_SS_125KHZ:
-      bw = high ? 406.0f : 250.0f; /* BW_250 */
-      break;
-    case RF_RX_BANDWIDTH_SS_62KHZ:
-      bw = high ? 203.0f : 125.0f; /* BW_125 */
-      break;
-    case RF_RX_BANDWIDTH_SS_250KHZ:
-      bw = high ? 812.0f : 500.0f; /* BW_500 */
-      break;
-    //case RF_RX_BANDWIDTH_SS_125KHZ:
-    default:
-      bw = high ? 406.0f : 250.0f; /* BW_250 */
-      break;
-    }
+    } else {
 
-    rl_state = radio_lr20xx->setBandwidth(bw);
+        uint32_t bw = RF_FreqPlan.Bandwidth;
+
+        LORAcfg.frequency = current_frequency;
+        LORAcfg.bandwidth = bw;   // needs to be in hertz as an integer
+        LORAcfg.spreadingFactor = 7;
+        LORAcfg.codingRate = 5;
+        LORAcfg.syncWord = protocol_ptr->syncword[0];
+        LORAcfg.power = tx_power;
 
 #if RADIOLIB_DEBUG_BASIC
-    if (rl_state == RADIOLIB_ERR_INVALID_BANDWIDTH) {
-      Serial.println(F("[LR20XX] Selected bandwidth is invalid for this module!"));
-      return rl_state;
-    }
+Serial.print("calling rf_chip_begin(LORA), freq=");
+Serial.print(current_frequency);
+Serial.print(", power=");
+Serial.println(tx_power);
 #endif
-
-    switch (rf_protocol->type)
-    {
-    case RF_PROTOCOL_FANET:
-    default:
-      rl_state = radio_lr20xx->setSpreadingFactor(7); /* SF_7 */
-      rl_state = radio_lr20xx->setCodingRate(5);      /* CR_5 */
-      break;
-    }
-
-    rl_state = radio_lr20xx->setSyncWord((uint8_t) rf_protocol->syncword[0]);
-
-#if RADIOLIB_DEBUG_BASIC
-    if (rl_state == RADIOLIB_ERR_INVALID_SYNC_WORD) {
-      Serial.println(F("[LR20XX] Selected sync word is invalid for this module!"));
-      return rl_state;
-    }
-#endif
-
-    rl_state = radio_lr20xx->setPreambleLength(8);
-    rl_state = radio_lr20xx->explicitHeader();
-    rl_state = radio_lr20xx->setCRC(0);
-    break;
-
-  case RF_MODULATION_TYPE_PPM:
-#if RADIOLIB_DEBUG_BASIC
-    Serial.print(F("[LR20XX] Initializing OOK ... "));
-#endif
-
-    rl_state = radio_lr20xx->beginOOK(434.0f, 4.8f, 153.8f, 10, 16, Vtcxo);
-    //rl_state = radio_lr20xx->setModem(RADIOLIB_MODEM_???);
-    //delay(1);
-    //rl_state = radio_lr20xx->setTCXO(Vtcxo);
-
-#if RADIOLIB_DEBUG_BASIC
-    if (rl_state != RADIOLIB_ERR_NONE) {
-      Serial.print(F("OOK setup failed, code "));
-      Serial.println((int16_t) rl_state);
-      return rl_state;
-    }
-#endif
-
-    //switch (rf_protocol->bitrate)
-    //{
-    //case RF_BITRATE_2000KBPS:
-    //default:
-      br = 2000.0f;
-    //  break;
-    //}
-    rl_state = radio_lr20xx->setBitRate(br);
-
-#if RADIOLIB_DEBUG_BASIC
-  if (rl_state == RADIOLIB_ERR_INVALID_BIT_RATE) {
-    Serial.println(F("[LR20XX] Selected bit rate is invalid for this module!"));
-    return rl_state;
-  } else if (rl_state == RADIOLIB_ERR_INVALID_BIT_RATE_BW_RATIO) {
-    Serial.println(F("[LR20XX] Selected bit rate to bandwidth ratio is invalid!"));
-    Serial.println(F("[LR20XX] Increase receiver bandwidth to set this bit rate."));
-    return rl_state;
-  }
-#endif
-
-    //switch (rf_protocol->bandwidth)
-    //{
-    //case RF_RX_BANDWIDTH_SS_1567KHZ:
-    //default:
-      bw = 3076.0f;
-    //  break;
-    //}
-
-    rl_state = radio_lr20xx->setRxBandwidth(bw);
-
-    if (rf_protocol->preamble_size > 0) {
-      rl_state = radio_lr20xx->setPreambleLength(rf_protocol->preamble_size * 8);
-    }
-    rl_state = radio_lr20xx->setDataShaping(RADIOLIB_SHAPING_NONE);
-
-    //switch (rf_protocol->crc_type)
-    //{
-    //case RF_CHECKSUM_TYPE_CRC_MODES:
-    //default:
-      /* CRC is driven by software */
-      rl_state = radio_lr20xx->setCRC(0);
-//      rl_state = radio_lr20xx->setCRC(3, 0, 0x1FFF409UL, false);
-    //  break;
-    //}
-
-    {
-      size_t pkt_size = rf_protocol->payload_offset +
-                        rf_protocol->payload_size   +
-                        rf_protocol->crc_size;
-
-#if OPT_DF17 == 0
-      switch (rf_protocol->whitening)
-      {
-      case RF_WHITENING_MANCHESTER:
-        {
-          uint8_t enc = rf_protocol->payload_type == RF_PAYLOAD_INVERTED ?
-                        RADIOLIB_ENCODING_MANCHESTER_INV :
-                        RADIOLIB_ENCODING_MANCHESTER;
-          rl_state = radio_lr20xx->setEncoding(enc);
+        rl_state = rf_chip_begin(protocol_ptr);
+        if (rl_state != RADIOLIB_ERR_NONE) {
+              Serial.print(F("LORA begin() failed, code "));
+              Serial.println(rl_state);
+              prev_protocol = NULL;
+              return rl_state;
         }
-        break;
-      default:
-        rl_state = radio_lr20xx->setEncoding(RADIOLIB_ENCODING_NRZ);
-        break;
-      }
-#endif /* OPT_DF17 == 0 */
+    }
 
-#if OPT_DF17 != 0
-      // use software Manchester decoding
-      // 112 bits is 14 bytes, 28 bytes Manchester encoded
-      pkt_size += pkt_size;
-#if OPT_DF17 == 3
-      pkt_size -= 2;       // 26 bytes, since the leading 95A6 are implicit   
+if (settings->debug_flags & 0x20) {
+Serial.print("begin(LORA) duration ms: ");
+Serial.println(millis()-time0);
+}
+#if 0
+    //rl_state = phy->setCRC(0);  // <<< Linar does - but begin() does setCRC(2) - which is correct?
+    // <<< not in physical layer
 #else
-      pkt_size -= 1;
+    // allow testing effect of LORA CRC
+    if (settings->debug_flags & 0x20000000)
+        rf_chip_setCRC(0);
+    else
+        rf_chip_setCRC(2);    // RadioLib default
 #endif
-      rl_state = radio_lr20xx->setEncoding(RADIOLIB_ENCODING_NRZ);
-#endif /* OPT_DF17 != 0 */
 
-//    rl_state = radio_lr20xx->setWhitening(false);
-      rl_state = radio_lr20xx->fixedPacketLengthMode(pkt_size);
+    break;    // end of case LORA
+
+#if defined(INCLUDE_LR2021)
+    case RF_MODULATION_TYPE_PPM:   // OOK, for ADS-B ES1090
+
+    if (prev_ook) {
+
+        if (current_frequency != prev_frequency)
+            rf_chip_setfreq();                   // otherwise will be done in begin()
+
+    } else {
+
+//if (re_set) {
+//Serial.println("...calling rf_chip_begin(re_set)");
+//}
+        rl_state = rf_chip_begin(protocol_ptr);
+        if (rl_state != RADIOLIB_ERR_NONE) {
+          Serial.print(F("OOK begin() failed, code "));
+          Serial.println((int16_t) rl_state);
+          prev_protocol = NULL;
+          return rl_state;
+        }
+        // fixedPacketLengthMode() was called within lr2021_begin_ook()
     }
 
-#if OPT_DF17 == 0
-    rl_state = radio_lr20xx->setSyncWord((uint8_t *) rf_protocol->syncword,
-                                     (size_t)    rf_protocol->syncword_size);
-    rl_state = radio_lr20xx->ookDetector(0x0285, 16, 0, false, false, 0);
-    rl_state = radio_lr20xx->setGain(13);
-#endif /* OPT_DF17 == 0 */
+//if (re_set) {
+//Serial.println("...rf_chip_begin() returned");
+//}
 
-#if OPT_DF17 == 1
-    {
-      uint8_t df17_sync_word[1] = { 0x95 };
-      rl_state = radio_lr20xx->setSyncWord(df17_sync_word, sizeof(df17_sync_word));
-      rl_state = radio_lr20xx->ookDetector(0x0285, 16, 0, false, false, 0);
-      rl_state = radio_lr20xx->setGain(0);
-    }
-#endif /* OPT_DF17 == 1 */
+if (settings->debug_flags & 0x20)
+Serial.printf("begin(OOK) duration ms: %d (%d + %d + %d)\r\n", millis()-time0, time1-time0, time2-time1, millis()-time2);
 
-#if OPT_DF17 == 2
-    rl_state = radio_lr20xx->setSyncWord((uint8_t *) rf_protocol->syncword,
-                                     (size_t)    rf_protocol->syncword_size);
-    rl_state = radio_lr20xx->ookDetector(0xa902, 16, 0, false, false, 0);
-    rl_state = radio_lr20xx->setGain(0);
-#endif /* OPT_DF17 == 2 */
+    break;    // end of case OOK
+#endif
 
-#if OPT_DF17 == 3
-    // https://blog.z2labs.io/article/plane-spotting-with-semtechs-lr2021-
-    uint8_t df17_sync_word[1] = { 0xA6 };
-    // - encoded second half (0xD) of the first byte of the true payload
-    rl_state = radio_lr20xx->setSyncWord(df17_sync_word, 1);
-    rl_state = radio_lr20xx->ookDetector(0xA902, 16, 0, false, false, 0);
-    // - the A902 encodes (in reverse bit order) the second half of the ADS-B preamble,
-    //   plus the first half (0x8, encoded 0x95) of the first byte of the true payload
-    // - the pattern length may need to be specified as 1 less than the full length of 16?
-    rl_state = radio_lr20xx->setGain(0);
-#endif /* OPT_DF17 == 3 */
-
-    rl_state = radio_lr20xx->setOokDetectionThreshold(-80); /* TODO */
-    break;
-
-  case RF_MODULATION_TYPE_2FSK:
+  //case RF_MODULATION_TYPE_2FSK:
   default:
 
+    uint32_t br = protocol_ptr->bitrate;
+    uint32_t fdev = protocol_ptr->deviation;
+    uint32_t bw = protocol_ptr->bandwidth;
+
+  uint32_t time3 = millis();
+
+    if (prev_fsk) {
+
+        // already set up for FSK, don't call beginFSK(), but:
+        // may have switched to a different protocol within FSK, so set these:
+
+        if (current_frequency != prev_frequency)
+            rf_chip_setfreq();                   // otherwise will be done in begin()
+
+        if (br != cached_br)
+            rl_state = phy->setBitRate(br);
+        if (fdev != cached_fdev)
+            rl_state = phy->setFrequencyDeviation(fdev);
+        if (bw != cached_bw) {
 #if 0
-    //rl_state = radio_lr20xx->beginGFSK(434.0f, 4.8f, 5.0f, 153.8f, 10, 16, Vtcxo);
+            rl_state = phy->setRxBandwidth(bw);    // not in physical layer
 #else
-    rl_state = radio_lr20xx->setModem(RADIOLIB_MODEM_FSK);
-    delay(1);
-    rl_state = radio_lr20xx->setTCXO(Vtcxo);
+            rf_chip_setRxBandwidth(bw);
 #endif
+        }
+        if (preamble_size_tx != cached_pre_tx || preamble_size_rx != cached_pre_rx)
+            rl_state = phy->setPreambleLength(preamble_size_tx, preamble_size_rx);
+        if (tx_power != cached_pwr)
+            rl_state = phy->setOutputPower(tx_power);  // may differ between protocols
 
-    switch (rf_protocol->bitrate)
-    {
-    case RF_BITRATE_100KBPS:
-      br = high ? 125.0f : 100.0f; /* SX128x minimum is 125 kbps */
-      break;
-    case RF_BITRATE_38400:
-      br = high ? 125.0f :  38.4f; /* SX128x minimum is 125 kbps */
-      break;
-    case RF_BITRATE_1042KBPS:
-      br = 1041.667f;
-      break;
-    //case RF_BITRATE_100KBPS:
-    default:
-      br = high ? 125.0f : 100.0f; /* SX128x minimum is 125 kbps */
-      break;
+    } else {
+
+        FSKcfg.frequency = current_frequency;
+        FSKcfg.bitRate = br;
+        FSKcfg.frequencyDeviation = fdev;
+        FSKcfg.receiverBandwidth = bw;
+        FSKcfg.power = tx_power;
+        FSKcfg.preambleLength = preamble_size_tx;
+
+//#if RADIOLIB_DEBUG_BASIC
+//Serial.print("calling rf_chip_begin(FSK), freq=");
+//Serial.print(current_frequency);
+//Serial.print(", power=");
+//Serial.println(tx_power);
+//#endif
+        rl_state = rf_chip_begin(protocol_ptr);
+        if (rl_state != RADIOLIB_ERR_NONE) {
+          Serial.print(F("FSK begin() failed, code "));
+          Serial.println((int16_t) rl_state);
+          prev_protocol = NULL;
+          return rl_state;
+        }
+
+        // still need to set the preamble detector length, so re-do this:
+        /*
+        if (rf_chip->type == RF_IC_SX1276) {
+            if (tx)
+                phy->setPreambleLength(preamble_size_tx);
+            else
+                phy->setPreambleLength(preamble_size_rx);
+        } else {
+        */
+            phy->setPreambleLength(preamble_size_tx, preamble_size_rx);
+        //}
     }
-    rl_state = radio_lr20xx->setBitRate(br);
 
-#if RADIOLIB_DEBUG_BASIC
-  if (rl_state == RADIOLIB_ERR_INVALID_BIT_RATE) {
-    Serial.println(F("[LR20XX] Selected bit rate is invalid for this module!"));
-    return rl_state;
-  } else if (rl_state == RADIOLIB_ERR_INVALID_BIT_RATE_BW_RATIO) {
-    Serial.println(F("[LR20XX] Selected bit rate to bandwidth ratio is invalid!"));
-    Serial.println(F("[LR20XX] Increase receiver bandwidth to set this bit rate."));
-    return rl_state;
-  }
-#endif
+uint32_t time4 = millis();
 
-    switch (rf_protocol->deviation)
-    {
-    case RF_FREQUENCY_DEVIATION_50KHZ:
-      fdev = high ? 62.5f : 50.0f; /* SX128x minimum is 62.5 kHz */
-      break;
-    case RF_FREQUENCY_DEVIATION_10KHZ:
-      fdev = high ? 62.5f : 10.0f; /* SX128x minimum is 62.5 kHz */
-      break;
-    case RF_FREQUENCY_DEVIATION_12_5KHZ:
-      fdev = 12.5f;
-      break;
-    case RF_FREQUENCY_DEVIATION_25KHZ:
-      fdev = 25.0f;
-      break;
-    case RF_FREQUENCY_DEVIATION_625KHZ:
-#if RADIOLIB_CHECK_PARAMS == 1
-      fdev = 500.0f; /* FDEV = 500.0 kHz is a specified maximum for LR2021 */
+    cached_br = br;
+    cached_fdev = fdev;
+    cached_bw = bw;
+    cached_pre_tx = preamble_size_tx;
+    cached_pre_rx = preamble_size_rx;
+    cached_pwr = tx_power;
+
+//Serial.print("fixedPacketLengthMode(): ");
+//Serial.println(pkt_size);
+#if 0
+    //rl_state = phy->fixedPacketLengthMode(pkt_size);  // <<< not in physical layer
+    //rl_state = phy->setCRC(0);                        // <<< not in physical layer
 #else
-      fdev = 625.0f;
+    rf_chip_fixedPacketLengthMode(pkt_size);
+    rf_chip_setCRC(0);
 #endif
-      break;
-    //case RF_FREQUENCY_DEVIATION_50KHZ:
-    //case RF_FREQUENCY_DEVIATION_NONE:
-    default:
-      fdev = high ? 62.5f : 50.0f; /* SX128x minimum is 62.5 kHz */
-      break;
-    }
-    rl_state = radio_lr20xx->setFrequencyDeviation(fdev);
-
-#if RADIOLIB_DEBUG_BASIC
-  if (rl_state == RADIOLIB_ERR_INVALID_FREQUENCY_DEVIATION) {
-    Serial.println(F("[LR20XX] Selected frequency deviation is invalid for this module!"));
-    return rl_state;
-  }
-#endif
-
-    switch (rf_protocol->bandwidth)
-    {
-    case RF_RX_BANDWIDTH_SS_125KHZ:
-      bw = 307.7f;
-      break;
-    case RF_RX_BANDWIDTH_SS_50KHZ:
-      bw = 119.0f;
-      break;
-    //case RF_RX_BANDWIDTH_SS_62KHZ:
-    //  bw = 153.8f;
-    //  break;
-    //case RF_RX_BANDWIDTH_SS_100KHZ:
-    //  bw = 238.1f;
-    //  break;
-    //case RF_RX_BANDWIDTH_SS_166KHZ:
-    //  bw = 370.4f;
-    //  break;
-    //case RF_RX_BANDWIDTH_SS_200KHZ:
-    //  bw = 476.2f;
-    //  break;
-    //case RF_RX_BANDWIDTH_SS_250KHZ:
-    //  bw = 555.6f;
-    //  break;
-    //case RF_RX_BANDWIDTH_SS_1567KHZ:
-    //  bw = 3076.0f;
-    //  break;
-    //case RF_RX_BANDWIDTH_SS_125KHZ:
-    default:
-      bw = 307.7f;
-      break;
-    }
-
-    rl_state = radio_lr20xx->setRxBandwidth(bw);
-    rl_state = radio_lr20xx->setPreambleLength(rf_protocol->preamble_size * 8);
-    rl_state = radio_lr20xx->setDataShaping(RADIOLIB_SHAPING_0_5);
-
-/*
-    switch (rf_protocol->crc_type)
-    {
-    case RF_CHECKSUM_TYPE_CCITT_FFFF:
-    case RF_CHECKSUM_TYPE_CCITT_0000:
-    case RF_CHECKSUM_TYPE_CCITT_1D02:
-    case RF_CHECKSUM_TYPE_CRC8_107:
-    case RF_CHECKSUM_TYPE_RS:
-      rl_state = radio_lr20xx->setCRC(0);   // CRC is done in software
-      break;
-    case RF_CHECKSUM_TYPE_GALLAGER:
-    case RF_CHECKSUM_TYPE_CRC_MODES:
-    case RF_CHECKSUM_TYPE_NONE:
-    default:
-      rl_state = radio_lr20xx->setCRC(0);
-      break;
-    }
-*/
-    rl_state = radio_lr20xx->setCRC(0);
-
-    size_t pkt_size = rf_protocol->payload_offset + rf_protocol->payload_size +
-                      rf_protocol->crc_size;
-
-    switch (rf_protocol->whitening)
-    {
-    case RF_WHITENING_MANCHESTER:
-      //pkt_size += pkt_size;   - only if using hardware Manchester?
-      break;
-    //case RF_WHITENING_PN9:
-    //case RF_WHITENING_NONE:
-    //case RF_WHITENING_NICERF:
-    default:
-      break;
-    }
-
-    rl_state = radio_lr20xx->setWhitening(false, 0x0001 /* default SX128x value */);
-    rl_state = radio_lr20xx->disableAddressFiltering();
 
     /* Work around premature P3I syncword detection */
-    if (rf_protocol->type == RF_PROTOCOL_P3I && rf_protocol->syncword_size == 2) {
-      uint8_t preamble = rf_protocol->preamble_type == RF_PREAMBLE_TYPE_AA ?
+    if (protocol_ptr->type == RF_PROTOCOL_P3I && protocol_ptr->syncword_size == 2) {
+      uint8_t preamble = protocol_ptr->preamble_type == RF_PREAMBLE_TYPE_AA ?
                          0xAA : 0x55;
       uint8_t sword[4] = { preamble,
                            preamble,
-                           rf_protocol->syncword[0],
-                           rf_protocol->syncword[1]
+                           syncword[0],
+                           syncword[1]
                          };
-      rl_state = radio_lr20xx->setSyncWord(sword, 4);
+      rl_state = phy->setSyncWord(sword, 4);
     } else {
-      rl_state = radio_lr20xx->setSyncWord((uint8_t *) rf_protocol->syncword,
-                                       (size_t)    rf_protocol->syncword_size);
+
+/*
+if (settings->debug_flags && protocol_ptr==&adsl_proto_desc && !tx) {
+Serial.print("rf_chip_setup() full adsl rx, pkt_size=");
+Serial.print(pkt_size);
+Serial.print(", sync=");
+Serial.println(bytes2Hex((byte *) syncword, syncword_size));
+}
+*/
+      rl_state = phy->setSyncWord((uint8_t *) syncword, syncword_size);
     }
 
-    rl_state = radio_lr20xx->fixedPacketLengthMode(pkt_size);
-    break;
-  }
+    if (protocol_ptr->whitening == RF_WHITENING_MANCHESTER && use_hardware_manchester)
+        phy->setEncoding(RADIOLIB_ENCODING_MANCHESTER);
+    else
+        phy->setEncoding(RADIOLIB_ENCODING_NRZ);
 
-  switch (hw_info.model)
-  {
-  //case SOFTRF_MODEL_BADGE:
-  //case SOFTRF_MODEL_PRIME_MK3:
-  default:
-    radio_lr20xx->setRfSwitchTable(rfswitch_dio_pins_MXD8721, rfswitch_table_MXD8721);
-    rl_state = radio_lr20xx->setOutputPower(tx_power);
-    break;
-  }
+    if (protocol_ptr->type == RF_PROTOCOL_P3I)
+        phy->setDataShaping(RADIOLIB_SHAPING_1_0);
+    else // if (protocol_ptr->type == RF_PROTOCOL_ADSL)
+        phy->setDataShaping(RADIOLIB_SHAPING_0_5);
 
-  // >>> may want to also call:
-  //rl_state = radio_lr20xx->setGain(gain) where gain=1..13, 13 is the highest gain
+//if (settings->debug_flags & 0x20) {
+//Serial.print("begin(FSK) duration ms: ");
+//Serial.println(millis()-time0);
+//}
+if (settings->debug_flags & 0x20)
+Serial.printf("begin(FSK) duration ms: %d (%d + %d + %d)\r\n", millis()-time0, time3-time0, time4-time3, millis()-time4);
 
-  // >>> RADIOLIB_LR2021_RX_BOOST_LF = 0 (disabled), why not higher?  (7 = max boost)
-  rl_state = radio_lr20xx->setRxBoostedGainMode(high ? RADIOLIB_LR2021_RX_BOOST_HF :
-                                                       RADIOLIB_LR2021_RX_BOOST_LF);
-  radio_lr20xx->setPacketReceivedAction(receive_handler);
+
+    break;   // end of case FSK
+
+  }  // end of switch (protocol_ptr->modulation_type)
+
+  prev_protocol = protocol_ptr;
+  //prev_frequency = current_frequency;   // done in rf_chip_setfreq()
+  return RADIOLIB_ERR_NONE;
 }
 
-static uint8_t lr20xx_receive(uint8_t *packet)
-{
-  int rl_state;
 
-  if (!receive_active) {
-    rl_state = lr20xx_setup(curr_rx_protocol_ptr, false);
+#if defined(ADD_ON_RADIO)
+
+uint8_t add_on_rf_chip_receive(uint8_t *packet)
+{
+  int16_t rl_state;
+
+  if (receive2_active == false) {
+    rl_state = add_on_rf_chip_setup();
     if (rl_state != RADIOLIB_ERR_NONE) {
-        Serial.println("lr20xx_setup() error");
+        Serial.println("add_on_rf_chip_setup() error");
         return 0;
     }
-    receive_complete = false;
-    rl_state = radio_lr20xx->startReceive();
-    if (rl_state == RADIOLIB_ERR_NONE)
-        receive_active = true;
+    receive2_complete = false;
+    phy2->setIrqAction(receive2_handler);
+    rl_state = phy2->startReceive();
+    if (rl_state != RADIOLIB_ERR_NONE) {
+        Serial.print("RadioLib startReceive() error ");
+        Serial.println(rl_state);
+        add_on_prev_protocol = NULL;       // so will (hot) re-set-up of the radio
+        return 0;
+    }
+    receive2_active = true;
+    return 0;
   }
 
-  if (receive_complete == false)
+  if (receive2_complete == false) {
+    return 0;
+  }
+
+  // a packet has arrived!
+
+  receive2_complete = false;
+  receive2_active = false;
+  receive_cb_count++;
+
+#if RADIOLIB_DEBUG_BASIC
+Serial.println("add-on radio received a packet");
+#endif
+
+  int rssi = phy2->getRSSI();
+  RF_last_rssi = (rssi < -126? -126 : rssi);
+  //RF_last_rssi = phy2->getRSSIint();
+
+  size_t length = pkt_size2;   // 14
+++count1090;
+  if (opt_df17 == 0)   // hardware Manchester
+      length -= 3;     // skip the CRC, it is not returned by the radio
+  else                 // software Manchester
+      length += length;
+  if (length > RADIOLIB_MAX_DATA_LENGTH-2)
+      length = RADIOLIB_MAX_DATA_LENGTH-2;
+//#if OPT_DF17 == 3
+if (opt_df17 == 3) {
+  // the detected-preamble + syncword swallowed the first byte of the ADS-B packet
+  // thus need to insert it manually into the packet buffer:
+  packet[0] = 0x95;
+  packet[1] = 0xA6;
+  rl_state = phy2->readData(&packet[2], length-2);
+//#elif OPT_DF17 != 0
+} else if (opt_df17 != 0) {
+  packet[0] = 0x95;
+  rl_state = phy2->readData(&packet[1], length-1);
+//#else
+} else {
+  rl_state = phy2->readData(packet, length);
+}
+//#endif
+  (void) phy2->finishReceive();
+  if (rl_state != RADIOLIB_ERR_NONE) {
+if (rl_state != RADIOLIB_ERR_CRC_MISMATCH) {
+Serial.print("rx readData() error ");
+Serial.println(rl_state);
+//} else if (settings->debug_flags & DEBUG_ADSB) {
+//Serial.println("ADS-B CRC error");
+}
       return 0;
+  }
+
+if (settings->debug_flags & DEBUG_ADSB) {
+  Serial.print(F("add-on radio rcvd "));
+  Serial.print(length);
+  Serial.print(" bytes at ms ");
+  Serial.print(millis()-ref_time_ms);
+  Serial.print(F(", getRSSI(): "));
+  Serial.println(RF_last_rssi);
+}
+
+  RF_last_from_add_on_radio = true;
+  return length;
+}
+
+#endif  // defined(ADD_ON_RADIO)
+
+uint8_t rf_chip_receive(uint8_t *packet)
+{
+  size_t length;
+  int16_t rl_state;
+
+//Serial.println("rf_chip_receive()...");
+
+  // once in a while do a complete re-setup of the radio in case it's in a bad state
+  // - including reset
+  // - is this really necessary?
+  // - if done, it resets the add-on radio too (they share the reset GPIO pin)
+
+  //if (radio_setup_time == 0 && millis() < 60000)        // first time, if quick GPS fix
+  //    radio_setup_time = millis();
+  if (radio_setup_time != 0xFFFFFFFF && millis() > radio_setup_time + 119000
+                          && RF_current_slot == 1 && ((RF_time & 0x01) == 0)) {
+      if (settings->debug_flags) {
+          Serial.println("-------------------------------------------------------------");
+          Serial.println("Re-setting-up radio");
+      }
+      if (avg_freq_err != 0) {
+          Serial.print("Recent average frequency error (relative to source), KHz: ");
+          Serial.println(avg_freq_err/1000);
+          if (settings->freq_err)
+              settings->freq_err = (7000*(int32_t)settings->freq_err + avg_freq_err) / 8000;
+          else
+              settings->freq_err = avg_freq_err / 1000;
+      }
+      radio_setup_time = 0xFFFFFFFF;
+  }
+
+  bool is_lora = (curr_rx_protocol_ptr->modulation_type == RF_MODULATION_TYPE_LORA);
+  bool is_fsk  = (curr_rx_protocol_ptr->modulation_type == RF_MODULATION_TYPE_2FSK);
+
+#if defined(INCLUDE_SX127X)
+  // these are specific to FSK on the sx1276
+  static uint32_t rssi_timer;
+  static uint8_t rssi_period;
+  static uint8_t rssi_sample = 0;
+  bool sx1276_fsk = (rf_chip->type == RF_IC_SX1276 && is_lora == false);
+#endif
+
+  if (receive_active == false || curr_rx_protocol_ptr != prev_protocol || radio_setup_time == 0xFFFFFFFF) {
+      // some things need to be set up even if just switched from tx to rx
+
+//Serial.println("...rf_chip_setup()...");
+      rl_state = rf_chip_setup(curr_rx_protocol_ptr, /* tx = */ false);
+      if (rl_state != RADIOLIB_ERR_NONE) {
+          Serial.print("rf_chip_setup() error ");
+          Serial.println(rl_state);
+          return 0;
+      }
+//Serial.println("...returned");
+  } else {
+      // even if nothing else has changed, as time goes by the frequency may have
+      if (current_frequency != prev_frequency)
+          rf_chip_setfreq();
+  }
+
+  if (receive_active == false) {
+
+    receive_complete = false;
+    phy->setIrqAction(receive_handler);
+//Serial.println("...startReceive()...");
+    rl_state = phy->startReceive();
+    if (rl_state != RADIOLIB_ERR_NONE) {
+        Serial.print("RadioLib startReceive() error ");
+        Serial.println(rl_state);
+        prev_protocol = NULL;       // force (hot) re-set-up of the radio
+        return 0;
+    }
+//Serial.println("...returned");
+    receive_active = true;
+#if defined(INCLUDE_SX127X)
+    if (sx1276_fsk) {
+        rssi_timer = millis();
+        rssi_period = ((curr_rx_protocol_ptr->air_time + 1) >> 1);
+        rssi_sample = 0;
+    }
+#endif
+    return 0;
+
+  }
+
+  if (receive_complete == false) {
+
+#if defined(INCLUDE_SX127X)
+    if (sx1276_fsk) {
+        // - getRSSIint() does an SPI transaction to read the register
+        // - that takes some time, and also
+        // - that may reduce the rx sensitivity?
+        // - so limit to about once-per-airtime/2
+        //    (3 ms for FLR/ADSL/OGNTP, 5 ms for PAW)
+        if (millis() >= rssi_timer + rssi_period) {
+            //rssi_sample = radio_sx1276->getRSSIint();
+            rssi_sample = (uint8_t) radio_sx1276->getRSSI(false, true);
+            rssi_timer = millis();
+        }
+    }
+#endif
+
+#if defined(ADD_ON_RADIO)
+    // we gave priority to the main RF chip, but it has no new packet,
+    // so check the add-on RF chip for a received packet
+    if (phy2 != NULL)
+        return add_on_rf_chip_receive(packet);
+#endif
+
+    return 0;
+  }
+
+  // a packet has arrived!
 
   receive_complete = false;
   receive_active = false;
   receive_cb_count++;
 
-  uint8_t length = radio_lr20xx->getPacketLength();
-  if (length == 0) {
-      (void) radio_lr20xx->finishReceive();
-      return 0;
+#if RADIOLIB_DEBUG_BASIC
+if (current_RX_protocol == RF_PROTOCOL_ADSB_1090)
+Serial.println("received OOK packet");
+#endif
+
+#if defined(INCLUDE_SX127X)
+  if (sx1276_fsk) {
+      if (rssi_sample != 0 && millis() <= rssi_timer + rssi_period)  // sample was taken recently enough
+          RF_last_rssi = rssi_sample;
+  } else
+#endif
+  {
+      int rssi = phy->getRSSI();
+      RF_last_rssi = (rssi < -126? -126 : rssi);
+      //RF_last_rssi = phy->getRSSIint();
   }
 
-#if OPT_DF17 == 3
-  if (length > RADIOLIB_MAX_DATA_LENGTH-2)
-      length = RADIOLIB_MAX_DATA_LENGTH-2;
+  length = pkt_size;
+  if (is_lora) {
+      length = phy->getPacketLength();     // actual received length
+      if (length == 0) {
+if (settings->debug_flags)
+Serial.println("LORA rx 0 bytes");
+          (void) phy->finishReceive();
+          return 0;
+      }
+//Serial.println("...received LORA packet");
+  }
+
+  if (is_lora || (is_fsk && RF_current_slot == 0 && (RF_time & 0x07) == 0x06)) {  // once in 4-8 sec
+//Serial.println("...getFrequencyError()...");
+      int32_t freq_err = rf_chip_getFrequencyError(curr_rx_protocol_ptr->modulation_type);
+      if (freq_err) {
+          if (avg_freq_err)
+              avg_freq_err = (15 * avg_freq_err + freq_err) / 16;
+          else
+              avg_freq_err = freq_err / 2;
+      }
+  }
+
+#if defined(INCLUDE_LR2021)
   if (curr_rx_protocol_ptr->type == RF_PROTOCOL_ADSB_1090) {
-      // the detected-preamble + syncword covered up the first byte of the ADS-B packet
+      ++count1090;
+      if (opt_df17 == 0)   // hardware Manchester
+          length -= 3;     // skip the CRC, it is not returned by the radio
+      else                 // software Manchester
+          length += length;
+      if (length > RADIOLIB_MAX_DATA_LENGTH-2)
+          length = RADIOLIB_MAX_DATA_LENGTH-2;
+//#if OPT_DF17 == 3
+if (opt_df17 == 3) {
+      // the detected-preamble + syncword swallowed the first byte of the ADS-B packet
       // thus need to insert it manually into the packet buffer:
       packet[0] = 0x95;
       packet[1] = 0xA6;
+      rl_state = phy->readData(&packet[2], length-2);
+//#elif OPT_DF17 != 0
+} else if (opt_df17 != 0) {
+      packet[0] = 0x95;
+      rl_state = phy->readData(&packet[1], length-1);
+//#else
+} else {
+      rl_state = phy->readData(packet, length);
+}
+//#endif
+  } else {   // protocols other than ADS-B
+      if (length > RADIOLIB_MAX_DATA_LENGTH)
+          length = RADIOLIB_MAX_DATA_LENGTH;
+//Serial.println("...readData()...");
+      rl_state = phy->readData(packet, length);
   }
-  rl_state = radio_lr20xx->readData(&packet[2], length);
-#else
+#else   // not LR2021
   if (length > RADIOLIB_MAX_DATA_LENGTH)
       length = RADIOLIB_MAX_DATA_LENGTH;
-  rl_state = radio_lr20xx->readData(packet, length);
+  rl_state = phy->readData(packet, length);
 #endif
-  (void) radio_lr20xx->finishReceive();
-  if (rl_state != RADIOLIB_ERR_NONE)
+
+//Serial.println("...finishReceive()...");
+  (void) phy->finishReceive();
+
+if (settings->debug_flags & DEBUG_DEEPER2) {
+  Serial.print(F("rcvd "));
+  Serial.print(length);
+  Serial.print(F(" bytes, getRSSI(): "));
+  Serial.println(RF_last_rssi);
+}
+
+  if (rl_state != RADIOLIB_ERR_NONE) {
+if (rl_state != RADIOLIB_ERR_CRC_MISMATCH) {
+Serial.print("rx readData() error ");
+Serial.println(rl_state);
+//} else if (settings->debug_flags & DEBUG_ADSB) {
+//Serial.println("ADS-B CRC error");
+}
       return 0;
-  RF_last_rssi = radio_lr20xx->getRSSI(true));
+  }
+
+  RF_last_from_add_on_radio = false;
   return length;
 }
 
-static int16_t lr20xx_transmit(uint8_t *packet, size_t length)
+int16_t rf_chip_transmit(uint8_t *packet, size_t length)
 {
   if (curr_tx_protocol_ptr->type == RF_PROTOCOL_ADSB_1090 ||
       curr_tx_protocol_ptr->type == RF_PROTOCOL_ADSB_UAT) {
     return RADIOLIB_ERR_NONE; /* no transmit on 1090 or 978 MHz */
   }
 
-  int rl_state = lr20xx_setup(curr_tx_protocol_ptr, true);
+  // some things need to be set up even if just switching from rx to tx
+  int16_t rl_state = rf_chip_setup(curr_tx_protocol_ptr, true);
+  if (rl_state != RADIOLIB_ERR_NONE)
+      return (rl_state);
+        
+#if defined(INCLUDE_SX127X)
+// if (rf_chip->type == RF_IC_SX1276)
+//     (void) phy->clearTxBuffer();   // now does the FIFO-overun thing
+// - now done from within SX127x::transmit() in the modified version of RadioLib
+#endif
 
-  if (rl_state == RADIOLIB_ERR_NONE)
-      rl_state = radio_lr20xx->transmit(packet, length);
-
+  RadioLibTime_t timeout = curr_tx_protocol_ptr->air_time;
+  timeout *= (curr_tx_protocol_ptr->modulation_type==RF_MODULATION_TYPE_LORA? 2 : 5);
+  timeout += 5;    // ms - timeout param skips TOA calculation within transmit()
+  rl_state = phy->transmit(packet, length, timeout);
   return (rl_state);
 }
 
-static void lr20xx_shutdown()
+void rf_chip_shutdown()
 {
-  int rl_state = radio_lr20xx->standby(RADIOLIB_LR2021_STANDBY_RC);
-  rl_state = radio_lr20xx->setTCXO(0);
-  rl_state = radio_lr20xx->sleep(false, 0);
+  (void) phy->standby();
+  //(void) phy->sleep(false, 0);
+  (void) phy->sleep();          // >>> (true,0) - only version available in the physical layer
+#if defined(ADD_ON_RADIO)
+  if (phy2) {
+      (void) phy2->standby();
+      //(void) phy2->sleep(false, 0);
+      (void) phy2->sleep();
+  }
+  Radio2SPI.end();
+#endif
   RadioSPI.end();
 }
-#endif /* INCLUDE_LR2021 */
 
 /******************************************************/
 
 
 bool rf_chips_probe()
 {
+    if (settings->rx2_type > ADSB_RX_GNS5892) {
+#if defined(ADD_ON_RADIO)
+#if defined(INCLUDE_LR2021)
+// at this point the only add-on radio supported is LR2021, and only receiving ADS-B
+        Serial.println(F("Probing add-on LR2021..."));
+        if (add_on_lr2021_probe()) {                     // resets the on-board radio too if shared
+          Serial.println(F("Add-on LR2021 found"));
+          if (settings->rx2_type & 0x80) {              // only use the add-on receiver
+              rf_chip = &lr2021_ops;
+              radio_lr2021 = radio2_lr2021;
+              phy = (PhysicalLayer*)radio_lr2021;
+              radio2_lr2021 = NULL;
+          } else {
+              phy2 = (PhysicalLayer*)radio2_lr2021;
+              phy2->warmStart = RADIOLIB_BEGIN_HOT;
+              // for now the only protocol used in the add-on radio is ADS-B
+              add_on_radio_decode = &es1090_decode;
+              add_on_radio_rx_protocol_ptr = &es1090_proto_desc;
+          }
+        } else {
+          Serial.println(F("Add-on LR2021 not detected"));
+        }
+#endif
+#endif
+    }
+    if (phy == NULL)   // not using the add-on radio instead of the on-board one
+        Serial.println(F("Probing on-board radio..."));
+    if (phy != NULL) {
+        Serial.println(F("Using *only* the add-on LR2021"));
 #if defined(INCLUDE_SX127X)
-    if (sx1276_probe()) {
+    } else if (sx1276_probe()) {
       rf_chip = &sx1276_ops;
-#else
-    if (false) {
+      phy = (PhysicalLayer*)radio_sx1276;
 #endif
 #if defined(INCLUDE_SX126X)
     } else if (sx1262_probe()) {
       rf_chip = &sx1262_ops;
+      phy = (PhysicalLayer*)radio_sx1262;
 #endif
 #if defined(INCLUDE_LR11X0)
     } else if (lr1110_probe()) {
       rf_chip = &lr1110_ops;
+      phy = (PhysicalLayer*)radio_lr1110;
+#endif
+#if defined(INCLUDE_LR2021)
+    } else if (lr2021_probe()) {
+      rf_chip = &lr2021_ops;
+      phy = (PhysicalLayer*)radio_lr2021;
 #endif
     }
 
     if (rf_chip && rf_chip->name) {
       Serial.print(rf_chip->name);
-      Serial.println(F(" RFIC is detected."));
-      //rf_chip->setup();
+      Serial.println(F(" RFIC detected"));
+      if (rf_chip->type != RF_IC_LR2021) {
+          if (settings->altprotocol == RF_PROTOCOL_ADSB_1090)
+              settings->altprotocol = RF_PROTOCOL_NONE;
+          if (settings->rf_protocol == RF_PROTOCOL_ADSB_1090)
+              settings->rf_protocol = settings->altprotocol;
+          if (settings->rf_protocol == RF_PROTOCOL_NONE)
+              settings->rf_protocol = RF_PROTOCOL_LATEST;
+      }
+      phy->warmStart = RADIOLIB_BEGIN_HOT;
       return true;
     }
     
