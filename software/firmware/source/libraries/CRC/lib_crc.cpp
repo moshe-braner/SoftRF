@@ -250,6 +250,7 @@ uint16_t update_crc_ccitt( uint16_t crc, char c ) {
         }
         return ((crc << 8) ^ t);
     }
+    // the fast way:
     crc = (crc << 8) ^ crc_tabccitt[tmp];
 #endif
 
@@ -769,6 +770,10 @@ static uint32_t adsl_calc_slow(const uint8_t *Byte, uint8_t Bytes)
     return CRC>>8;
 }
 
+#if 0
+
+// Algorithm that requires processing the CRC bytes too:
+
 // initialize a lookup table for faster calculation later
 
 static void init_adsl_tab()
@@ -781,16 +786,7 @@ static void init_adsl_tab()
 
     for (uint32_t i=0; i<256; i++) {
         uint32_t CRC = (i << 24);
-#if 0
-        const uint32_t Poly = 0xFFFA0480;
-        for (uint8_t Bit=0; Bit<8; Bit++) {
-            if(CRC & 0x80000000)
-                CRC ^= Poly;
-            CRC <<= 1;
-        }
-#else
         CRC = adsl_PolyPass(CRC, (uint8_t) 0);
-#endif
         crc_tabadsl[i] = CRC;
         yield();
     }
@@ -806,10 +802,11 @@ uint32_t check_adsl_crc(const uint8_t *Byte, uint8_t Bytes)
     if (crc_tabadsl_init == 2)                  // init failed to malloc() the table
         return adsl_check_slow(Byte, Bytes);    // use the slow non-table method
 
-    uint32_t CRC = 0;
-    for(int Idx=0; Idx<Bytes; Idx++)
+    uint32_t CRC = ((uint32_t)Byte[0] << 8);
+    uint32_t topbyte;
+    for(int Idx=1; Idx<Bytes; Idx++)
     {
-        uint8_t topbyte = ((CRC >> 24) & 0xFF);
+        topbyte = ((CRC >> 24) & 0xFF);
         CRC |= Byte[Idx];
         CRC <<= 8;
         CRC ^= crc_tabadsl[topbyte];
@@ -825,9 +822,9 @@ uint32_t calc_adsl_crc(const uint8_t *Byte, uint8_t Bytes)
     if (crc_tabadsl_init == 2)                  // init failed to malloc() the table
         return adsl_calc_slow(Byte, Bytes);     // use the slow non-table method
 
-    uint32_t CRC = 0;
-    uint8_t topbyte;
-    for(int Idx=0; Idx<Bytes; Idx++)
+    uint32_t CRC = ((uint32_t)Byte[0] << 8);
+    uint32_t topbyte;
+    for(int Idx=1; Idx<Bytes; Idx++)
     {
         topbyte = ((CRC >> 24) & 0xFF);
         CRC |= Byte[Idx];
@@ -846,3 +843,52 @@ uint32_t calc_adsl_crc(const uint8_t *Byte, uint8_t Bytes)
     CRC ^= crc_tabadsl[topbyte];
     return CRC>>8;
 }
+
+#else
+
+// Algorithm that computes the CRC over the payload alone
+// Courtesy of Nick Bonierre
+
+// initialize a lookup table for faster calculation later
+
+static void init_adsl_tab()
+{
+    crc_tabadsl = CRC_long_malloc();
+    if (crc_tabadsl == NULL) {
+        crc_tabadsl_init = 2;
+        return;
+    }
+
+    for (uint32_t i=0; i<256; i++) {
+        uint32_t CRC = (i << 24);
+        const uint32_t Poly = 0xFFFA0480;
+        for (uint8_t Bit=0; Bit<8; Bit++) {
+            if(CRC & 0x80000000)
+                CRC ^= Poly;
+            CRC <<= 1;
+        }
+        crc_tabadsl[i] = CRC;
+        yield();
+    }
+
+    crc_tabadsl_init = 1;
+}
+
+// returns zero if run on a correct packet including the CRC bytes,
+// or, returns the CRC if run just on the payload bytes
+uint32_t calc_adsl_crc(const uint8_t *Byte, uint8_t Bytes)
+{
+    if (crc_tabadsl_init == 0)
+        init_adsl_tab();
+
+    if (crc_tabadsl_init == 2)                  // init failed to malloc() the table
+        return adsl_calc_slow(Byte, Bytes);     // use the slow non-table method
+
+    uint32_t CRC = crc_tabadsl[Byte[0]];
+    for(int Idx=1; Idx<Bytes; Idx++) {
+        CRC = crc_tabadsl[(CRC>>24) ^ Byte[Idx]] ^ (CRC << 8);
+    }
+    return (CRC >> 8);
+}
+
+#endif
