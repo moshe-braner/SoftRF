@@ -42,8 +42,12 @@ int16_t SX1276::beginFSK(const ConfigFSK_t& cfg) {
   RADIOLIB_ASSERT(state);
 
   // configure settings not accessible by API
-  state = configFSK();
-  RADIOLIB_ASSERT(state);
+
+  //if (this->warmStart != RADIOLIB_BEGIN_HOT) {   // MB: skip if "HOT"?
+                                                   // - these registers overlap with LORA functions
+    state = configFSK();
+    RADIOLIB_ASSERT(state);
+  //}
 
   // configure publicly accessible settings
   state = setFrequency(cfg.frequency);
@@ -55,16 +59,27 @@ int16_t SX1276::beginFSK(const ConfigFSK_t& cfg) {
   state = setOutputPower(cfg.power);
   RADIOLIB_ASSERT(state);
 
-  if(this->enableOOK) {
-    state = setDataShapingOOK(RADIOLIB_SHAPING_NONE);
+  if (this->warmStart != RADIOLIB_BEGIN_HOT) {
+
+    // MB: skip setDataShaping if "HOT", user has set / will set as needed
+    if(this->enableOOK) {
+      state = setDataShapingOOK(RADIOLIB_SHAPING_NONE);
+      RADIOLIB_ASSERT(state);
+    } else {
+      state = setDataShaping(RADIOLIB_SHAPING_NONE);
+      RADIOLIB_ASSERT(state);
+    }
+
+    // set publicly accessible settings that are not a part of begin method
+
+    // MB: added call to setGain() to get the LNA boost (along with max gain and AGC)
+    state = setGain(0);
     RADIOLIB_ASSERT(state);
-  } else {
-    state = setDataShaping(RADIOLIB_SHAPING_NONE);
-    RADIOLIB_ASSERT(state);
+
+    // MB: skip setCRC if "HOT", user has set / will set as needed
+    state = setCRC(true);
   }
 
-  // set publicly accessible settings that are not a part of begin method
-  state = setCRC(true);
   return(state);
 }
 
@@ -73,11 +88,11 @@ int16_t SX1276::setFrequency(uint32_t freq) {
   // verified to work down to ~395 MHz. The lower bound is set here to 395 MHz to
   // accommodate real-world use cases (e.g. TinyGS satellites, radiosondes) while
   // adding a small margin below the 400 MHz practical limit.
-  if(!(((freq >= RADIOLIB_UNIT_MEGA(137)) && (freq <= RADIOLIB_UNIT_MEGA(175))) ||
+  // MB: changed the order:
+  if(!(((freq >= RADIOLIB_UNIT_MEGA(862)) && (freq <= RADIOLIB_UNIT_MEGA(1020))) ||
        ((freq >= RADIOLIB_UNIT_MEGA(395)) && (freq <= RADIOLIB_UNIT_MEGA(525))) ||
-       ((freq >= RADIOLIB_UNIT_MEGA(862)) && (freq <= RADIOLIB_UNIT_MEGA(1020))))) {
+       ((freq >= RADIOLIB_UNIT_MEGA(137)) && (freq <= RADIOLIB_UNIT_MEGA(175)))))
     return(RADIOLIB_ERR_INVALID_FREQUENCY);
-  }
 
   // set frequency and if successful, save the new setting
   int16_t state = SX127x::setFrequencyRaw(freq);

@@ -813,4 +813,12 @@ enum RadioLibTCXOVoltage_t {
   Voltage3V3,
 };
 
+// MB: added
+/*!
+  \brief Type used for warmStart levels.
+*/
+#define RADIOLIB_BEGIN_COLD 0
+#define RADIOLIB_BEGIN_WARM 1
+#define RADIOLIB_BEGIN_HOT  2
+
 #endif

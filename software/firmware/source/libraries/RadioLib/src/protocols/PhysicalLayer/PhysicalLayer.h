@@ -415,6 +415,16 @@ class PhysicalLayer {
     */
     bool resetOnStartup = true;
 
+    // MB: added
+    /*!
+      \brief The default of RADIOLIB_BEGIN_COLD resets and fully configures the module on begin().
+      Setting to RADIOLIB_BEGIN_WARM skips the reset but performs all calibrations etc. on begin().
+      Setting to RADIOLIB_BEGIN_HOT skips all that can be skipped when switching between LORA & FSK.
+      So far only implemented for sx127x, sx126x, LR11x0 and LR2021.
+      \ingroup module_config_vars
+    */
+    uint8_t warmStart = RADIOLIB_BEGIN_COLD;
+
     // constructor
 
     /*!
@@ -462,7 +472,8 @@ class PhysicalLayer {
       \param addr Node address to transmit the packet to. Only used in FSK mode.
       \returns \ref status_codes
     */
-    virtual int16_t transmit(const uint8_t* data, size_t len, uint8_t addr = 0);
+    // MB: added timeout param (ms), if 0 then compute TOA within transmit()
+    virtual int16_t transmit(const uint8_t* data, size_t len, uint8_t addr = 0, RadioLibTime_t timeout = 0);
 
     #if defined(RADIOLIB_BUILD_ARDUINO)
     /*!

@@ -51,9 +51,11 @@ int16_t SX126x::begin(uint8_t cr, uint8_t syncWord, uint16_t preambleLength) {
   RADIOLIB_ASSERT(state);
 
   // set publicly accessible settings that are not a part of begin method
-  state = setCurrentLimit(60.0);
-  RADIOLIB_ASSERT(state);
 
+  if (this->warmStart != RADIOLIB_BEGIN_HOT) {  // MB: skip this when "hot"
+    state = setCurrentLimit(60.0);
+    RADIOLIB_ASSERT(state);
+  }
   state = setDio2AsRfSwitch(true);
   RADIOLIB_ASSERT(state);
 
@@ -90,28 +92,37 @@ int16_t SX126x::beginFSK(uint32_t br, uint32_t freqDev, uint32_t rxBw, uint16_t 
   state = setRxBandwidth(rxBw);
   RADIOLIB_ASSERT(state);
 
-  state = setCurrentLimit(60.0);
-  RADIOLIB_ASSERT(state);
+  if (this->warmStart != RADIOLIB_BEGIN_HOT) {  // MB: skip these when "hot"
 
-  state = setPreambleLength(preambleLength);
-  RADIOLIB_ASSERT(state);
+    state = setCurrentLimit(60.0);
+    RADIOLIB_ASSERT(state);
+
+    // MB: this will clobber the preambleDetLength, can do this later from outside if "hot":
+    state = setPreambleLength(preambleLength);
+    RADIOLIB_ASSERT(state);
+  }
 
   // set publicly accessible settings that are not a part of begin method
-  uint8_t sync[] = {0x12, 0xAD};
-  state = setSyncWord(sync, 2);
-  RADIOLIB_ASSERT(state);
 
-  state = setDataShaping(RADIOLIB_SHAPING_NONE);
-  RADIOLIB_ASSERT(state);
+  if (this->warmStart != RADIOLIB_BEGIN_HOT) {  // MB: skip this when "hot"
 
-  state = setEncoding(RADIOLIB_ENCODING_NRZ);
-  RADIOLIB_ASSERT(state);
+    uint8_t sync[] = {0x12, 0xAD};
+    state = setSyncWord(sync, 2);
+    RADIOLIB_ASSERT(state);
 
-  state = variablePacketLengthMode(RADIOLIB_SX126X_MAX_PACKET_LENGTH);
-  RADIOLIB_ASSERT(state);
+    state = setDataShaping(RADIOLIB_SHAPING_NONE);
+    RADIOLIB_ASSERT(state);
 
-  state = setCRC(2);
-  RADIOLIB_ASSERT(state);
+    state = setEncoding(RADIOLIB_ENCODING_NRZ);
+    RADIOLIB_ASSERT(state);
+
+    state = variablePacketLengthMode(RADIOLIB_SX126X_MAX_PACKET_LENGTH);
+    RADIOLIB_ASSERT(state);
+
+    state = setCRC(2);
+    RADIOLIB_ASSERT(state);
+
+  }
 
   state = setDio2AsRfSwitch(true);
   RADIOLIB_ASSERT(state);
@@ -181,6 +192,7 @@ int16_t SX126x::reset(bool verify) {
   this->mod->hal->digitalWrite(this->mod->getRst(), this->mod->hal->GpioLevelLow);
   this->mod->hal->delay(1);
   this->mod->hal->digitalWrite(this->mod->getRst(), this->mod->hal->GpioLevelHigh);
+  this->mod->hal->delay(5);   // MB: added
 
   // reset current frequency - this will force the next frequency configuration to redo calibration
   this->freqHz = 0;
@@ -213,7 +225,7 @@ int16_t SX126x::reset(bool verify) {
   }
 }
 
-int16_t SX126x::transmit(const uint8_t* data, size_t len, uint8_t addr) {
+int16_t SX126x::transmit(const uint8_t* data, size_t len, uint8_t addr, RadioLibTime_t timeout) {
   // set mode to standby
   int16_t state = standby();
   RADIOLIB_ASSERT(state);
@@ -234,9 +246,12 @@ int16_t SX126x::transmit(const uint8_t* data, size_t len, uint8_t addr) {
     return(RADIOLIB_ERR_PACKET_TOO_LONG);
   }
 
-  // calculate timeout in ms (5ms + 500 % of expected time-on-air)
-  RadioLibTime_t timeout = 5 + (getTimeOnAir(len) * 5) / 1000;
-  RADIOLIB_DEBUG_BASIC_PRINTLN("Timeout in %lu ms", timeout);
+  // mb: accept timeout as a param, can then skip the calculation of air time
+  if (timeout == 0) {
+    // calculate timeout in ms (5ms + 500 % of expected time-on-air)
+    timeout = 5 + (getTimeOnAir(len) * 5) / 1000;
+    RADIOLIB_DEBUG_BASIC_PRINTLN("Timeout in %lu ms", timeout);
+  }
 
   // start transmission
   state = startTransmit(data, len, addr);
@@ -1393,37 +1408,46 @@ Module* SX126x::getMod() {
 }
 
 int16_t SX126x::modSetup(uint8_t modem) {
-  // set module properties
-  int16_t state = this->mod->init();
-  RADIOLIB_ASSERT(state);
-  this->mod->hal->pinMode(this->mod->getIrq(), this->mod->hal->GpioModeInput);
-  this->mod->hal->pinMode(this->mod->getGpio(), this->mod->hal->GpioModeInput);
-  this->mod->spiConfig.widths[RADIOLIB_MODULE_SPI_WIDTH_ADDR] = Module::BITS_16;
-  this->mod->spiConfig.widths[RADIOLIB_MODULE_SPI_WIDTH_CMD] = Module::BITS_8;
-  this->mod->spiConfig.widths[RADIOLIB_MODULE_SPI_WIDTH_STATUS] = Module::BITS_8;
-  this->mod->spiConfig.statusPos = 1;
-  this->mod->spiConfig.cmds[RADIOLIB_MODULE_SPI_COMMAND_READ] = RADIOLIB_SX126X_CMD_READ_REGISTER;
-  this->mod->spiConfig.cmds[RADIOLIB_MODULE_SPI_COMMAND_WRITE] = RADIOLIB_SX126X_CMD_WRITE_REGISTER;
-  this->mod->spiConfig.cmds[RADIOLIB_MODULE_SPI_COMMAND_NOP] = RADIOLIB_SX126X_CMD_NOP;
-  this->mod->spiConfig.cmds[RADIOLIB_MODULE_SPI_COMMAND_STATUS] = RADIOLIB_SX126X_CMD_GET_STATUS;
-  this->mod->spiConfig.stream = true;
-  this->mod->spiConfig.parseStatusCb = SPIparseStatus;
+  int16_t state;
 
-  // find the SX126x chip - this will also reset the module and verify the module
-  if(!SX126x::findChip(this->chipType)) {
-    RADIOLIB_DEBUG_BASIC_PRINTLN("No SX126x found!");
-    state = this->mod->term();
+  // MB: added warmStart
+  if (this->warmStart != RADIOLIB_BEGIN_HOT) {
+
+    // set module properties
+    int16_t state = this->mod->init();
     RADIOLIB_ASSERT(state);
-    return(RADIOLIB_ERR_CHIP_NOT_FOUND);
-  }
-  RADIOLIB_DEBUG_BASIC_PRINTLN("M\tSX126x");
+    this->mod->hal->pinMode(this->mod->getIrq(), this->mod->hal->GpioModeInput);
+    this->mod->hal->pinMode(this->mod->getGpio(), this->mod->hal->GpioModeInput);
+    this->mod->spiConfig.widths[RADIOLIB_MODULE_SPI_WIDTH_ADDR] = Module::BITS_16;
+    this->mod->spiConfig.widths[RADIOLIB_MODULE_SPI_WIDTH_CMD] = Module::BITS_8;
+    this->mod->spiConfig.widths[RADIOLIB_MODULE_SPI_WIDTH_STATUS] = Module::BITS_8;
+    this->mod->spiConfig.statusPos = 1;
+    this->mod->spiConfig.cmds[RADIOLIB_MODULE_SPI_COMMAND_READ] = RADIOLIB_SX126X_CMD_READ_REGISTER;
+    this->mod->spiConfig.cmds[RADIOLIB_MODULE_SPI_COMMAND_WRITE] = RADIOLIB_SX126X_CMD_WRITE_REGISTER;
+    this->mod->spiConfig.cmds[RADIOLIB_MODULE_SPI_COMMAND_NOP] = RADIOLIB_SX126X_CMD_NOP;
+    this->mod->spiConfig.cmds[RADIOLIB_MODULE_SPI_COMMAND_STATUS] = RADIOLIB_SX126X_CMD_GET_STATUS;
+    this->mod->spiConfig.stream = true;
+    this->mod->spiConfig.parseStatusCb = SPIparseStatus;
 
-  // set TCXO control, if requested
-  if(this->tcxoVoltage != RadioLibTCXOVoltage_t::VoltageNone) {
-    state = setTCXO(this->tcxoVoltage);
-    RADIOLIB_ASSERT(state);
-  }
+    if (this->warmStart == RADIOLIB_BEGIN_COLD) {
+      // find the SX126x chip - this will also reset the module and verify the module
+      if(!SX126x::findChip(this->chipType)) {
+        RADIOLIB_DEBUG_BASIC_PRINTLN("No SX126x found!");
+        state = this->mod->term();
+        RADIOLIB_ASSERT(state);
+        return(RADIOLIB_ERR_CHIP_NOT_FOUND);
+      }
+      RADIOLIB_DEBUG_BASIC_PRINTLN("M\tSX126x");
+    }
 
+    // set TCXO control, if requested
+    if(this->tcxoVoltage != RadioLibTCXOVoltage_t::VoltageNone) {
+      state = setTCXO(this->tcxoVoltage);
+      RADIOLIB_ASSERT(state);
+    }
+
+  }
+ 
   // configure settings not accessible by API
   state = config(modem);
 

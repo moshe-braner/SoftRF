@@ -125,8 +125,12 @@ int16_t SX1262::beginLRFHSS(const ConfigLRFHSS_t& cfg) {
   return(state);
 }
 
+// MB: by default, calibrate unless a "hot" start:
 int16_t SX1262::setFrequency(uint32_t freq) {
-  return(setFrequency(freq, false));
+  if (this->warmStart == RADIOLIB_BEGIN_HOT)
+    return(setFrequency(freq, true));
+  else
+    return(setFrequency(freq, false));
 }
 
 int16_t SX1262::setFrequency(uint32_t freq, bool skipCalibration) {
