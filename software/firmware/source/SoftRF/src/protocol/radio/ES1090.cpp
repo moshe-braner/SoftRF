@@ -14,7 +14,8 @@
 #include <math.h>
 
 #include "../../system/SoC.h"
-//#include <protocol.h>
+//#include "protocol.h"
+
 #include <RadioLib.h>
 
 #include "../../../SoftRF.h"
@@ -33,7 +34,7 @@
 //#include "../data/GDL90.h"
 
 
-#if defined(ESP32) || defined(INCLUDE_LR2021)
+#if defined(INCLUDE_ES1090)
 
 static adsfo_t fo1090;  // EmptyFO1090;
 static char buf1090[256];
@@ -46,15 +47,17 @@ typedef struct mmstruct {
     // variables filled in by message parsing:
     uint32_t cprlat;    // 17-bit relative representation
     uint32_t cprlon;
+    uint32_t cprdiff;   // absolute difference from own-ship reference location
     int16_t  ewv;
     int16_t  nsv;
     int16_t  airspeed;
     uint8_t  alt_type;
-    uint8_t  rssi;
+    int8_t   rssi;
     uint8_t  frame;     // DF
     uint8_t  type;      // TC
     uint8_t  sub;       // subtype
     uint8_t  fflag;     // odd/even
+    bool     is_jet;
 } mm_t;
 static mm_t mm;  // EmptyMsg;
 
@@ -98,7 +101,7 @@ typedef struct zonestruct {
 static zonestats_t zone_stats[1+MAXRSSI-MINRSSI];
 static int32_t stats_count = 0;
 
-// RSSI threshold defaults:  (adjusted down by value of settings->mode_s)
+// GNS5892 Mode-S RSSI thresholds:  (adjusted down by value of settings->set1090)
 static uint8_t close_rssi  = 33;    // at 33-35 still do not report
 static uint8_t report_rssi = 36;    // at 36-37 report, but no alarm
 static uint8_t alarm1_rssi = 38;    // at 38-40 give alarm level "low"
@@ -106,7 +109,7 @@ static uint8_t alarm2_rssi = 41;    // at 41+ give alarm level "important"
 
 static void zero_stats()
 {
-    SPIFFS.remove("/rssidist.txt");
+    FILESYS.remove("/rssidist.txt");
     for (int rssi=MINRSSI; rssi <= MAXRSSI; rssi++)
        zone_stats[rssi-MINRSSI] = {0};
 }
@@ -114,11 +117,11 @@ static void zero_stats()
 // try and load RSSI stats from file
 static bool load_zone_stats()
 {
-    if (! SPIFFS.exists("/rssidist.txt")) {
-        Serial.println("rssidist.txt does not exist in SPIFFS");
+    if (! FILESYS.exists("/rssidist.txt")) {
+        Serial.println("rssidist.txt does not exist");
         return false;
     }
-    File statsfile = SPIFFS.open("/rssidist.txt", FILE_READ);
+    File statsfile = FILESYS.open("/rssidist.txt", FILE_READ);
     if (! statsfile)
         return false;
     char buf[64];
@@ -180,9 +183,9 @@ static void set_zone_thresholds(bool force)
     }
     if (closer < MINSAMPLE && (! force)) {
         // use the defaults (but continue to collect data)
-        // adjust the defaults based on value of settings->mode_s:
-        uint8_t adj = (uint8_t) settings->mode_s;
-        //if (adj > 9)  adj = 9;
+        // adjust the defaults based on value of settings->set1090:
+        if (settings->set1090 > 9)  settings->set1090 = 9;
+        uint8_t adj = (uint8_t) settings->set1090;
         close_rssi  -= adj;
         report_rssi -= adj;
         alarm1_rssi -= adj;
@@ -250,7 +253,7 @@ static void set_zone_thresholds(bool force)
     Serial.println(alarm2_rssi);
 }
 
-static void sample_rssi_zone(uint8_t rssi, float distance, float alt_diff)
+static void sample_rssi_zone(int8_t rssi, float distance, float alt_diff)
 {
     if (distance > 6000)  return;         // only sample smaller distances
     if (rssi < MINRSSI)   return;
@@ -274,9 +277,9 @@ void save_zone_stats()
         Serial.println("no update to rssidist.txt");
         return;
     }
-    SPIFFS.remove("/oldrssi.txt");
-    SPIFFS.rename("/rssidist.txt", "/oldrssi.txt");
-    File statsfile = SPIFFS.open("/rssidist.txt", FILE_WRITE);
+    FILESYS.remove("/oldrssi.txt");
+    FILESYS.rename("/rssidist.txt", "/oldrssi.txt");
+    File statsfile = FILESYS.open("/rssidist.txt", FILE_WRITE);
     Serial.print(stats_count);
     Serial.println("new samples, writing rssidist.txt...");
     statsfile.println((int)ZONESTATSVERSION);
@@ -314,12 +317,16 @@ void show_zone_stats()
         //Serial.print("...");
         Serial.println(buf);
     }
-    // for testing, save to SPIFFS file,
+    // for testing, save to file,
     // and compute thresholds too (even if sample is small)
     save_zone_stats();
     set_zone_thresholds(true);
 }
 
+
+#if 0
+
+/*
 // truncated CRC table, for 56 bit messages only, and skipped the CRC bits, leaving 32
 static uint32_t mode_s_checksum_table[] = {
   0x018567, 0xff38b7, 0x80665f, 0xbfc92b, 0xa01e91, 0xaff54c, 0x57faa6, 0x2bfd53,
@@ -327,24 +334,61 @@ static uint32_t mode_s_checksum_table[] = {
   0xf91024, 0x7c8812, 0x3e4409, 0xe0d800, 0x706c00, 0x383600, 0x1c1b00, 0x0e0d80,
   0x0706c0, 0x038360, 0x01c1b0, 0x00e0d8, 0x00706c, 0x003836, 0x001c1b, 0xfff409
 };
+*/
+
+// Parity table for MODE S Messages.
+//
+// From Mode1090 by Salvatore Sanfilippo.
+//
+// The table contains 112 elements, every element corresponds to a bit set in
+// the message, starting from the first bit of actual data after the preamble.
+//
+// For messages of 112 bit, the whole table is used. For messages of 56 bits
+// only the last 32 elements are used.
+// 
+// The algorithm is as simple as xoring all the elements in this table for
+// which the corresponding bit on the message is set to 1.
+// 
+// The latest 24 elements in this table are skipped as the checksum at the end
+// of the message should not affect the computation.
+
+uint32_t mode_s_checksum_table[88] = {
+  0x3935ea, 0x1c9af5, 0xf1b77e, 0x78dbbf, 0xc397db, 0x9e31e9, 0xb0e2f0, 0x587178,
+  0x2c38bc, 0x161c5e, 0x0b0e2f, 0xfa7d13, 0x82c48d, 0xbe9842, 0x5f4c21, 0xd05c14,
+  0x682e0a, 0x341705, 0xe5f186, 0x72f8c3, 0xc68665, 0x9cb936, 0x4e5c9b, 0xd8d449,
+  0x939020, 0x49c810, 0x24e408, 0x127204, 0x093902, 0x049c81, 0xfdb444, 0x7eda22,
+  0x3f6d11, 0xe04c8c, 0x702646, 0x381323, 0xe3f395, 0x8e03ce, 0x4701e7, 0xdc7af7,
+  0x91c77f, 0xb719bb, 0xa476d9, 0xadc168, 0x56e0b4, 0x2b705a, 0x15b82d, 0xf52612,
+  0x7a9309, 0xc2b380, 0x6159c0, 0x30ace0, 0x185670, 0x0c2b38, 0x06159c, 0x030ace,
+  0x018567, 0xff38b7, 0x80665f, 0xbfc92b, 0xa01e91, 0xaff54c, 0x57faa6, 0x2bfd53,
+  0xea04ad, 0x8af852, 0x457c29, 0xdd4410, 0x6ea208, 0x375104, 0x1ba882, 0x0dd441,
+  0xf91024, 0x7c8812, 0x3e4409, 0xe0d800, 0x706c00, 0x383600, 0x1c1b00, 0x0e0d80,
+  0x0706c0, 0x038360, 0x01c1b0, 0x00e0d8, 0x00706c, 0x003836, 0x001c1b, 0xfff409
+};
 
 static uint32_t mode_s_checksum( int n ) {
+  uint32_t *table;
   int bits = n * 8;
-  if (bits != 56) {
-//Serial.println("no CRC - bits!=56");
+  if (bits == 112) {
+      table = &mode_s_checksum_table[0];
+  } else if (bits == 56) {
+      table = &mode_s_checksum_table[56];
+  } else {
       return 0;
   }
   uint32_t crc = 0;
   int j;
   bits -= 24;   // skip the CRC bits
   int byte = 0;
+  unsigned char c = msg[0];
   int bitmask = (1 << 7);
   for(j = 0; j < bits; /*j++*/) {
-    if (msg[byte] & bitmask)
-      crc ^= mode_s_checksum_table[j];
+    if (c & bitmask)
+      crc ^= table[j];
     j++;
     if ((j & 0x7) == 0) {
       byte++;
+      c = msg[byte];
       bitmask = (1 << 7);
     } else {
       bitmask >>= 1;
@@ -353,24 +397,44 @@ static uint32_t mode_s_checksum( int n ) {
   return crc;
 }
 
-uint32_t addr_from_crc( int n )
+#endif  // instead can share the ADS-L table and code in lib_crc
+
+static uint32_t received_crc( int n )
+{
+    return ((((uint32_t)msg[n-3]) << 16) |
+             (((uint32_t)msg[n-2]) << 8) |
+             (uint32_t)msg[n-1]);
+}
+
+static bool check_adsb_crc()
+{
+    uint32_t computed_crc = calc_adsl_crc(msg, 11);
+    bool rval = (received_crc(14) == computed_crc);
+if (settings->debug_flags & DEBUG_ADSB) {
+if (rval == false) {
+//if (! (settings->nmea_d || settings->nmea2_d)) {
+Serial.println("ADS-B CRC wrong");
+//}
+}
+}
+    yield();
+
+    return rval;
+}
+
+uint32_t addr_from_crc()
 {
   static uint32_t last_crc = 0;
   static uint32_t last_val = 0;
   // CRC is always the last three bytes.
-  uint32_t crc = (((uint32_t)msg[n-3]) << 16) |
-                  (((uint32_t)msg[n-2]) << 8) |
-                  (uint32_t)msg[n-1];
+  uint32_t crc = received_crc(7);
   // some aircraft send bursts of identical (?) messages
   if (crc == last_crc)          // very likely same aircraft at same altitude
       return last_val;          // save CPU cycles, return the same ICAO ID
   last_crc = crc;
-  uint32_t crc2 = mode_s_checksum(n);
-  if (crc2 != 0) {
-      last_val = (crc ^ crc2);   // should result overlaid ICAO ID
-      return last_val;
-  }
-  return 0;
+  uint32_t crc2 = calc_adsl_crc(msg, 7);
+  last_val = (crc ^ crc2);      // should result in overlaid ICAO ID
+  return last_val;
 }
 
 //
@@ -488,7 +552,9 @@ static int NL[2];
 static float dLat[2], flrlat[2], modlat[2], dLon[2], flrlon[2], modlon[2];
 static uint32_t ourcprlat[2], ourcprlon[2];
 static float dLatHalf, dLonHalf;
-static int32_t maxcprdiff, maxcprdiff_sq;
+int32_t maxcprdiff_set = 0;
+int32_t maxcprdiff_used;
+static int32_t maxcprdiff_sq;
 static float maxdistance1090, maxaltdiff1090;
 
 // similar values precomputed for adjacent NL zones
@@ -506,12 +572,12 @@ static uint32_t ourcprlonPlus[2], ourcprlonMinus[2];
 //
 static bool decodeCPRrelative()
 {
-    if (reflat == 0)
+    if (reflat == 0.0f)
         return false;                     // pre-comp has not happened
 
     // convert incoming cprlxx values to the "fractions" (how far into current zone)
-    float fractional_lat = mm.cprlat * 7.629394531e-6;  // = 1/131072 = 2^-17
-    float fractional_lon = mm.cprlon * 7.629394531e-6;
+    float fractional_lat = mm.cprlat * 7.629394531e-6f;  // = 1/131072 = 2^-17
+    float fractional_lon = mm.cprlon * 7.629394531e-6f;
 
     float j, m, rlat, rlon;   // will receive decoded position of target
 
@@ -519,13 +585,13 @@ static bool decodeCPRrelative()
     j = flrlat[mm.fflag] + floor(0.5 + modlat[mm.fflag] - fractional_lat);
     // latitude is zone border + the fractional part
     rlat = dLat[mm.fflag] * (j + fractional_lat);
-    if (rlat >= 270) rlat -= 360;
+    if (rlat >= 270.0f) rlat -= 360.0f;
 
     // Check to see that answer is reasonable - i.e. no more than 1/2 zone away
     float degsdiff = fabs(rlat - reflat);
     if (degsdiff > dLatHalf) {
-      if (degsdiff > 0.5 * dLat[mm.fflag])   // more precise test
-        return false;                       // Time to give up - Latitude error
+      if (degsdiff > 0.5f * dLat[mm.fflag])   // more precise test
+        return false;                        // Time to give up - Latitude error
     }
 
     // 'NL' is the number of logitude zones for the target's latitude.
@@ -567,15 +633,15 @@ static bool decodeCPRrelative()
     }
 
     // Compute the Longitude Index "m"
-    m = flrlon2 + floor(0.5 + modlon2 - fractional_lon);
+    m = flrlon2 + floor(0.5f + modlon2 - fractional_lon);
     // longitude is zone border + the fractional part (whew!)
     rlon = dLon2 * (m + fractional_lon);
-    if (rlon > 180) rlon -= 360;
+    if (rlon > 180.0f) rlon -= 360.0f;
 
     // Check to see that answer is reasonable - i.e. no more than 1/2 zone away
     degsdiff = fabs(rlon - reflon);
     if (degsdiff > dLonHalf) {
-      if (degsdiff > 0.5 * dLon2)    // more precise test
+      if (degsdiff > 0.5f * dLon2)    // more precise test
         return false;               // Time to give up - Longitude error
     }
 
@@ -584,6 +650,42 @@ static bool decodeCPRrelative()
     return true;
 }
 
+
+static void CPRRelative_setup()
+{
+    // prepare lookup tables
+    for (int i=1; i<60; i++) {    // yes we skip [0] which is not used
+        dLonTable[i] = 360.0f/i;
+        dLonInvTable[i] = i/360.0f;
+    }
+
+    // these do not change
+    dLat[0] = (360.0f/60.0f);
+    dLat[1] = (360.0f/59.0f);
+    // for both odd and even, this value is conservative:
+    dLatHalf = 0.5f * dLat[0];
+
+    // first-cut range limit (along each axis):
+    if (settings->hrange1090 != 0) {
+      maxcprdiff_set = 200*(4+(uint32_t)settings->hrange1090);   // about 4km pre-computation threshold + range
+      maxdistance1090 = 1000 * (uint32_t)settings->hrange1090;
+    } else {
+      maxcprdiff_set = 20000;  // 100km
+      maxdistance1090 = 100000.0f;
+    }
+    maxcprdiff_used = maxcprdiff_set;
+    // a squared scaled version for 2D distance
+    maxcprdiff_sq = (maxcprdiff_set >> 4) * (maxcprdiff_set >> 4);
+    maxaltdiff1090 = 2000.0f;   // meters
+    if (settings->vrange1090 > 0)
+        maxaltdiff1090 = 100 * (uint32_t)settings->vrange1090;
+
+    // compute what does depend on reflat, reflon
+    // - put this off until there is a GNSS fix
+    //CPRRelative_precomp();
+
+    yield();
+}
 
 static void CPRRelative_precomp()
 {
@@ -603,26 +705,29 @@ static void CPRRelative_precomp()
     // float modlon[2];   // mod(reflon,dLon)/dLon = reflon/dLon - flrlon[] - i.e., fraction
     // uint32_t cprlon    // the "fraction" times 2^17
 
+    if (maxcprdiff_set == 0)     // CPRRelative_setup() has not run yet
+        CPRRelative_setup();
+
     if (! GNSSTimeMarker)        // wait until 30 sec after GNSS fix
         return;
 
     // The exact reference location is not important, just not too far away
     // - except that early filtering of "too far" targets is based on it, not on our actual location
-    if (fabs(ThisAircraft.latitude  - reflat) < 0.15
-    &&  fabs(ThisAircraft.longitude - reflon) < 0.21)    // about 9 nm
+    if (fabs(ThisAircraft.latitude  - reflat) < 0.035f
+    &&  fabs(ThisAircraft.longitude - reflon) < 0.051f)    // about 4 km
         return;
 
     reflat = ThisAircraft.latitude;
     reflon = ThisAircraft.longitude;
 
     for (int k=0; k<2; k++) {  // odd/even
-        float invdLat = (k ? 59.0/360.0 : 60.0/360.0);
+        float invdLat = (k ? (59.0f/360.0f) : (60.0f/360.0f));
         // float scaled = reflat / dLat[k];
         float scaled = reflat * invdLat;
         flrlat[k] = floor(scaled);
         modlat[k] = scaled - flrlat[k];
         float lat0 = dLat[k] * flrlat[k];
-        ourcprlat[k] = (uint32_t) ((reflat - lat0)/dLat[k] * (float)(1<<17) + 0.5);
+        ourcprlat[k] = (uint32_t) ((reflat - lat0)/dLat[k] * (float)(1<<17) + 0.5f);
         NL[k] = cprNLFunction(reflat);
 
         // need to compute NL based on target lat which is not known yet -
@@ -632,7 +737,7 @@ static void CPRRelative_precomp()
         scaled = reflon * cprDlonInvFunction(k, NL[k]);
         flrlon[k] = floor(scaled);
         modlon[k] = scaled - flrlon[k];
-        ourcprlon[k] = (uint32_t) ((reflon - dLon[k]*flrlon[k])/dLon[k] * (float)(1<<17) + 0.5);
+        ourcprlon[k] = (uint32_t) ((reflon - dLon[k]*flrlon[k])/dLon[k] * (float)(1<<17) + 0.5f);
 
         // pre-compute cpr values for latitudes at both edges of adjacent NL zones
         // - to allow parse() to detect the zone and compute the distance early
@@ -641,64 +746,36 @@ static void CPRRelative_precomp()
         // note these out-of-bounds cpr values are signed!
         float edgelat = NLtable[NL[k]-1];
         if (reflat < 0)  edgelat = -edgelat;
-        cprMinuslat[k] = (int32_t)((edgelat-lat0) / dLat[k] * (float)(1<<17) + 0.5);
+        cprMinuslat[k] = (int32_t)((edgelat-lat0) / dLat[k] * (float)(1<<17) + 0.5f);
         edgelat = NLtable[NL[k]];
         if (reflat < 0)  edgelat = -edgelat;
-        cprNL0lat[k] = (int32_t)((edgelat-lat0) / dLat[k] * (float)(1<<17) + 0.5);
+        cprNL0lat[k] = (int32_t)((edgelat-lat0) / dLat[k] * (float)(1<<17) + 0.5f);
         edgelat = NLtable[NL[k]+1];
         if (reflat < 0)  edgelat = -edgelat;
-        cprNL1lat[k] = (int32_t)((edgelat-lat0) / dLat[k] * (float)(1<<17) + 0.5);
+        cprNL1lat[k] = (int32_t)((edgelat-lat0) / dLat[k] * (float)(1<<17) + 0.5f);
         edgelat = NLtable[NL[k]+2];
         if (reflat < 0)  edgelat = -edgelat;
-        cprPluslat[k] = (int32_t)((edgelat-lat0) / dLat[k] * (float)(1<<17) + 0.5);
+        cprPluslat[k] = (int32_t)((edgelat-lat0) / dLat[k] * (float)(1<<17) + 0.5f);
 
         // pre-compute some other values for adjacent NL zones
 
         int NL2 = NL[k] + 1;
         dLonPlus[k] = cprDlonFunction(k, NL2);
-        dLonHalf = 0.5 * dLonPlus[0];      // for both odd and even, this value is conservative
+        dLonHalf = 0.5f * dLonPlus[0];      // for both odd and even, this value is conservative
         scaled = reflon * cprDlonInvFunction(k, NL2);
         flrlonPlus[k] = floor(scaled);
         modlonPlus[k] = scaled - flrlonPlus[k];
-        ourcprlonPlus[k] = (uint32_t) ((reflon - dLonPlus[k]*flrlonPlus[k])/dLonPlus[k] * (float)(1<<17) + 0.5);
+        ourcprlonPlus[k] = (uint32_t) ((reflon - dLonPlus[k]*flrlonPlus[k])/dLonPlus[k] * (float)(1<<17) + 0.5f);
 
         NL2 = NL[k] - 1;
         dLonMinus[k] = cprDlonFunction(k, NL2);
         scaled = reflon * cprDlonInvFunction(k, NL2);
         flrlonMinus[k] = floor(scaled);
         modlonMinus[k] = scaled - flrlonMinus[k];
-        ourcprlonMinus[k] = (uint32_t) ((reflon - dLonMinus[k]*flrlonMinus[k])/dLonMinus[k] * (float)(1<<17) + 0.5);
+        ourcprlonMinus[k] = (uint32_t) ((reflon - dLonMinus[k]*flrlonMinus[k])/dLonMinus[k] * (float)(1<<17) + 0.5f);
 
         yield();
     }
-}
-
-static void CPRRelative_setup()
-{
-    // prepare lookup tables
-    for (int i=1; i<60; i++) {    // yes we skip [0] which is not used
-        dLonTable[i] = 360.0/i;
-        dLonInvTable[i] = i/360.0;
-    }
-
-    // these do not change
-    dLat[0] = 360.0/60.0;
-    dLat[1] = 360.0/59.0;
-    // for both odd and even, this value is conservative:
-    dLatHalf = 0.5 * dLat[0];
-    // first-cut range limit (along each axis):
-    if (settings->hrange1090 > 0 && settings->hrange1090 < 84)
-      maxcprdiff = 200*(16+settings->hrange1090);   // 9nm pre-computation threshold + range
-    else
-      maxcprdiff = 20000;  // 100km
-    // a squared scaled version for 2D distance
-    maxcprdiff_sq = (maxcprdiff >> 4) * (maxcprdiff >> 4);
-    maxdistance1090 = 1000 * settings->hrange1090;
-    maxaltdiff1090  =  100 * settings->vrange1090;
-
-    // compute what does depend on reflat, reflon
-    // - put this off until there is a GNSS fix
-    //CPRRelative_precomp();
 }
 
 
@@ -724,7 +801,7 @@ static int find_traffic_by_addr(uint32_t addr)
 }
 
 // make room for a new entry
-static int add_traffic_by_dist(float alt_diff)
+static int add_traffic_by_dist(float alt_diff, bool mode_s)
 {
     int i;
     // replace an empty object if found
@@ -741,10 +818,12 @@ static int add_traffic_by_dist(float alt_diff)
     }
     /* identify the farthest-away non-"followed" object */
     /*    (distance adjusted for altitude difference)   */
+    /*    (also track jets from farther away)           */
     uint32_t follow_id = settings->follow_id;
     int max_dist_ndx = MAX_TRACKING_OBJECTS;
-    float max_dist = 0;
+    float max_dist = 0.0f;
     float adj_distance;
+    container_t *mip;
     for (i=0; i < MAX_TRACKING_OBJECTS; i++) {
       container_t *cip = &Container[i];
       if (cip->alarm_level == ALARM_LEVEL_NONE
@@ -752,17 +831,40 @@ static int add_traffic_by_dist(float alt_diff)
         adj_distance = cip->adj_distance;
         if (adj_distance < cip->distance)
             adj_distance = cip->distance;
+        if (cip->aircraft_type == AIRCRAFT_TYPE_JET)
+            adj_distance *= 0.5f;        // track jets from farther away
         if (adj_distance > max_dist)  {
           max_dist_ndx = i;
+          mip = cip;
           max_dist = adj_distance;
         }
       }
     }
-    if (max_dist_ndx < MAX_TRACKING_OBJECTS) {
-        // may replace the farthest object
-        adj_distance = fo1090.distance + VERTICAL_SLOPE * fabs(alt_diff);
-        if (adj_distance < max_dist || fo1090.addr == follow_id)
-            return max_dist_ndx;
+    if (max_dist_ndx == MAX_TRACKING_OBJECTS)  // unlikely
+        return MAX_TRACKING_OBJECTS;
+    // may replace the farthest object
+    bool mip_is_jet = (mip->aircraft_type == AIRCRAFT_TYPE_JET);
+    adj_distance = fo1090.distance + VERTICAL_SLOPE * fabs(alt_diff);
+    if (adj_distance < max_dist || fo1090.addr == follow_id) {
+        AddExcess(mip->addr, mip_is_jet);    // downgrade from tracked to excess
+        return max_dist_ndx;
+    }
+    if (mode_s)
+        return MAX_TRACKING_OBJECTS;
+
+    // aircraft type is not part of the position message, but,
+    // if known to be a jet, from a preceding identity message via excess[] table,
+    // insert this new jet into Container[] and bump max-dist target into excess[]
+    if (mm.is_jet && adj_distance < 2.0f * max_dist) {   // track jets from farther away
+        // jet==true implies found in excess[] - overwrite same excess[] slot
+        for (i=0; i < MAX_TRACKING_OBJECTS; i++) {
+            if (excess[i].addr == fo1090.addr) {
+                excess[i].addr = mip->addr;
+                excess[i].expire = OurTime + 2;
+                excess[i].is_jet = mip_is_jet;
+                return max_dist_ndx;
+            }
+        }
     }
     return MAX_TRACKING_OBJECTS;
 }
@@ -792,9 +894,14 @@ static void update_traffic_position(int index)
             fo1090.altitude += average_baro_alt_diff;
         }
         alt_diff = fo1090.altitude - ThisAircraft.altitude;
-        index = add_traffic_by_dist(alt_diff);
-        if (index == MAX_TRACKING_OBJECTS)    // no room
+        index = add_traffic_by_dist(alt_diff, false);
+        if (index == MAX_TRACKING_OBJECTS) {       // no room
+            if (mm.is_jet)
+                mm.cprdiff >>= 1;
+            if (maxcprdiff_used > mm.cprdiff)
+                maxcprdiff_used = mm.cprdiff;      // ignore anything this far
             return;
+        }
         cip = &Container[index];
         //*cip = EmptyContainer;
         EmptyContainer(cip);
@@ -802,7 +909,8 @@ static void update_traffic_position(int index)
         cip->addr_type = ADDR_TYPE_ICAO;
         icao_to_n(cip);                           // compute USA N-number from ICAO ID
         cip->protocol  = RF_PROTOCOL_ADSB_1090;
-        cip->aircraft_type = AIRCRAFT_TYPE_UFO;   // will be updated by identity message
+        uint8_t ac_type = (mm.is_jet? AIRCRAFT_TYPE_JET : AIRCRAFT_TYPE_UFO);
+        cip->aircraft_type = ac_type;             // will be updated later by identity message
         cip->tx_type   = fo1090.tx_type;
         cip->airborne  = 1;          // we only process airborne traffic (mm.type 9-22)
         cip->stealth   = false;     // affects PFLAA reporting
@@ -826,7 +934,7 @@ static void update_traffic_position(int index)
         cip->prevaltitude = cip->altitude;
         cip->prevtime_ms = cip->gnsstime_ms;
     }
-    if (settings->mode_s)
+    if (settings->set1090)
         sample_rssi_zone(mm.rssi, fo1090.distance, alt_diff);
     cip->altitude  = fo1090.altitude;
     cip->latitude  = fo1090.latitude;
@@ -843,7 +951,7 @@ static void update_traffic_position(int index)
     Traffic_Update(cip);
 
 /* also send data out via NMEA */
-if (settings->debug_flags & DEBUG_DEEPER2) {
+if (settings->debug_flags & DEBUG_ADSB) {
   if (settings->nmea_d || settings->nmea2_d) {
     snprintf_P(NMEABuffer, sizeof(NMEABuffer),
       PSTR("$PSADS,%06X,%d,%d,%d,%d,%d\r\n"),
@@ -988,7 +1096,7 @@ void update_mode_s_traffic(int i)
         else
           fo1090.altitude += average_baro_alt_diff;
         alt_diff = fo1090.altitude - ThisAircraft.altitude;
-        i = add_traffic_by_dist(alt_diff);
+        i = add_traffic_by_dist(alt_diff, true);
         if (i == MAX_TRACKING_OBJECTS)    // no room
             return;
         cip = &Container[i];
@@ -1033,7 +1141,7 @@ void update_mode_s_traffic(int i)
     cip->gnsstime_ms = millis();
     Traffic_Update(cip);
 
-if (settings->debug_flags & DEBUG_DEEPER) {
+if (settings->debug_flags & DEBUG_ADSB) {
 if (settings->nmea_d || settings->nmea2_d) {
 /* send data out as NMEA */
   if (settings->nmea_d || settings->nmea2_d) {
@@ -1084,7 +1192,7 @@ altitude bits:            ^ ^^^^ ^^^^ ^^^^
     } else if ((msg[3] & 0x40) != 0) {     // M bit set - metric altitude
         // N is the 12 bit integer resulting from the removal of the M bit
         alt = ((msg[2]&0x1F)<<7) | ((msg[3]&0x80) >> 1) | (msg[3] & 0x3F);
-if (settings->debug_flags & DEBUG_DEEPER) {
+if (settings->debug_flags & DEBUG_ADSB) {
 Serial.print("metric altitude: ");
 Serial.println(alt);
 }
@@ -1121,8 +1229,11 @@ Serial.println(alt);
     return true;
 }
 
-static bool parse_identity(int i)
+static bool parse_identity(int index)
 {
+if (settings->debug_flags & DEBUG_ADSB)
+Serial.println(F("... identity packet"));
+
     // do not create a new entry for an identity message,
     //   wait until a position message arrives
     //int i = find_traffic_by_addr(fo1090.addr);
@@ -1130,8 +1241,6 @@ static bool parse_identity(int i)
     //    return false;
     //if (i < 0)                      // already tracked via other means
     //    return false;
-
-    container_t *cip = &Container[i];
 
     // may be adding aircraft type (& callsign) to what is still Mode S traffic
     // - but do not update tx_type until valid position message arrives
@@ -1155,7 +1264,39 @@ static bool parse_identity(int i)
         // 0xD heavy
         // 0xE high perf
         // 0xF rotorcraft
-    cip->aircraft_type = ac_type_table[ac_type];
+    ac_type = ac_type_table[ac_type];
+
+    container_t *cip;
+    bool has_callsign = false;
+    if (index < MAX_TRACKING_OBJECTS) {       // already tracked
+        cip = &Container[index];
+        if (cip->callsign[0]!='\0' && cip->callsign[CALLSIGN_LEN-1]!='?')   // received callsign already recorded
+            has_callsign = true;
+        if (has_callsign && cip->aircraft_type != AIRCRAFT_TYPE_UFO)
+            return false;    // no new info
+    }
+
+    if (index == MAX_TRACKING_OBJECTS) {       // not already tracked
+        if (ac_type == AIRCRAFT_TYPE_JET) {
+            for (int i=0; i < MAX_TRACKING_OBJECTS; i++) {
+                if (excess[i].addr == fo1090.addr) {
+                    excess[i].is_jet = true;     // will expire in 2 sec
+                    return false;
+                }
+            }
+            // mark as an untracked jet, so that
+            //   if position report arrives soon, track from farther away
+            // mark will be removed within 2-3 seconds by Traffic_loop()
+            AddExcess(fo1090.addr, true);
+        }
+        return false;
+    }
+
+    // delayed CRC computation until here to minimize average CPU load
+    if (opt_df17 != 0 && check_adsb_crc() == false)
+        return false;
+
+    cip->aircraft_type = ac_type;
 
     //if (settings->debug_flags & DEBUG_RESVD1) {
     //    if (cip->aircraft_type == AIRCRAFT_TYPE_UFO)
@@ -1163,7 +1304,7 @@ static bool parse_identity(int i)
     //            mm.type, mm.sub, msg[4], ac_type);
     //}
 
-    if (cip->callsign[0]!='\0' && cip->callsign[CALLSIGN_LEN-1]!='?')   // received callsign already recorded
+    if (has_callsign)   // received callsign already recorded
         return true;
 
     //raw_callsign = last 6 bytes
@@ -1195,8 +1336,19 @@ static bool parse_identity(int i)
 
 static bool parse_position(int index)
 {
-    // Most receiveable signals are from farther away than we may be interested in.
+    if (reflat == 0.0f) {
+if (settings->debug_flags & DEBUG_ADSB)
+Serial.println(F("parse_position(): pre-comp has not happened"));
+        return false;                     // pre-comp has not happened
+    }
+
+// >>> may want to do the CRC check here, before decoding altitude?
+//     - but since passed Manchester decoding, it is unlikely CRC is bad
+
+    // Most receiveable signals are from farther away (or higher) than we are interested in.
     // An efficient way to filter them out at this early stage will save a lot of CPU cycles.
+    // If excess traffic reduce maxcpr, filtering out not only aircraft in excess[] table,
+    // but also any other aircraft farther than those already rejected.
 
     // filter by altitude first, weeds out the jets at 30,000 feet
 
@@ -1215,8 +1367,20 @@ static bool parse_position(int index)
     // filter by altitude, but always include "followed" aircraft
     if (settings->vrange1090 /* 0 means no limit */
            && fabs(fo1090.altitude - ThisAircraft.altitude) > maxaltdiff1090) {
+if (settings->debug_flags & DEBUG_ADSB) {
+Serial.print(F("parse_position(): too high, alt="));
+Serial.println((uint32_t)fo1090.altitude);
+}
         if (fo1090.addr != settings->follow_id)
             return false;
+    }
+
+    // track jets from farther than non-jets
+    uint32_t maxcprdiff = maxcprdiff_used;
+    if (mm.is_jet) {
+        maxcprdiff <<= 1;
+        if (maxcprdiff > maxcprdiff_set)
+            maxcprdiff = maxcprdiff_set;
     }
 
     // prepare to decode lat/lon
@@ -1225,6 +1389,9 @@ static bool parse_position(int index)
     //tflag = msg[6] & 0x8;
     mm.cprlat = ((msg[6]&3) << 15) | (msg[7] << 7) | (msg[8] >> 1);
     mm.cprlon = ((msg[8]&1) << 16) | (msg[9] << 8) | msg[10];
+
+if (mm.cprlon == 0)
+Serial.print(F("warning: ES1090: cprlon == 0 (truncated packet?)"));
 
     int32_t m = (int32_t) mm.cprlat;
     int32_t r = (int32_t) ourcprlat[mm.fflag];   // convert from unsigned to signed...
@@ -1237,19 +1404,23 @@ static bool parse_position(int index)
     }
     int32_t cprlatdiff = m - r;
     int32_t abslatdiff = abs(cprlatdiff);
-    if (abslatdiff > maxcprdiff) {        // since even just lat diff is too far
-        if (fo1090.addr != settings->follow_id) {
-            if (index < MAX_TRACKING_OBJECTS)    // found
-                Container[index].distance = 99999;
-            return false;                // no need to compute slant distance
-        }
+    if (abslatdiff > maxcprdiff && fo1090.addr != settings->follow_id) {
+        // even just lat diff is too far..
+        if (index < MAX_TRACKING_OBJECTS)    // found
+            Container[index].distance = 99999;
+if (settings->debug_flags & DEBUG_ADSB) {
+Serial.print(F("parse_position(): too far, latdiff="));
+Serial.println(cprlatdiff);
+}
+        return false;                     // ..no need to compute slant distance
     }
+    mm.cprdiff = abslatdiff;
 
     // identify the NL zone, ours, an adjacent one, or beyond
     bool adjacent = true;
-    if (reflat < 7.5 && reflat > 7.5) {              // one big NL zone around the equator
+    if (reflat < 7.5f && reflat > 7.5f) {            // one big NL zone around the equator
         r = (int32_t) ourcprlon[mm.fflag];
-    } else if (reflat > 0) {
+    } else if (reflat > 0.0f) {
       if (m < cprNL1lat[mm.fflag]) {                 // target lat in higher-NL zone
         if (m < cprPluslat[mm.fflag]) {              // beyond the adjacent zone
             adjacent = false;
@@ -1289,30 +1460,55 @@ static bool parse_position(int index)
     if (adjacent) {
       if (fo1090.addr != settings->follow_id) {
         // reject some too-far traffic based on lon-diff alone
-        if (abslondiff > maxcprdiff && fo1090.addr != settings->follow_id) {
+        if (abslondiff > maxcprdiff) {
             if (index < MAX_TRACKING_OBJECTS)     // found
                 Container[index].distance = 99999;
+if (settings->debug_flags & DEBUG_ADSB) {
+Serial.print(F("parse_position(): too far, londiff="));
+Serial.println(cprlondiff);
+/*
+Serial.print("  cprlon=");
+Serial.print(mm.cprlon,HEX);
+Serial.print("  m=");
+Serial.print(m);
+Serial.print("  r=");
+Serial.print(r);
+Serial.print("  r=");
+Serial.print(r,HEX);
+Serial.print("  mm.fflag=");
+Serial.println(mm.fflag);
+*/
+}
             return false;
         }
+        if (abslondiff > mm.cprdiff)
+            mm.cprdiff = abslondiff;    // larger of the two is > 70% of slant distance
         // weed out remaining too-far using pre-computed squared-hypotenuse
         // - no need to compute the un-squared distance at this point
         // - will compute more exact distance below using hypot()
         //   & relative to this target's actual location rather than reference
         abslatdiff >>= 4;
         abslondiff >>= 4;
-        if (abslatdiff*abslatdiff + abslondiff*abslondiff > maxcprdiff_sq
-                                       && fo1090.addr != settings->follow_id) {
+        if (abslatdiff*abslatdiff + abslondiff*abslondiff > maxcprdiff_sq) {
             if (index < MAX_TRACKING_OBJECTS)    // found
                 Container[index].distance = 99999;
+if (settings->debug_flags & DEBUG_ADSB)
+Serial.println(F("parse_position(): sq too far"));
             return false;
         }
       }
     }
 
-    yield();
-
-    if (decodeCPRrelative() == false)        // error decoding lat/lon
+    // delayed CRC computation until here to minimize average CPU load
+    // if opt_df17==0 CRC check was done in hardware (or LR2021 not being used)
+    if (opt_df17 != 0 && check_adsb_crc() == false)
         return false;
+
+    if (decodeCPRrelative() == false) {        // error decoding lat/lon
+if (settings->debug_flags & DEBUG_ADSB)
+Serial.println(F("parse_position(): CPR error"));
+        return false;
+    }
 
     // compute more exact distance, & relative E & N, from this aircraft's actual location
     int32_t y = (int32_t)(111300.0 * (fo1090.latitude - ThisAircraft.latitude));     // meters
@@ -1320,18 +1516,14 @@ static bool parse_position(int index)
     fo1090.dx = x;
     fo1090.dy = y;
     fo1090.distance = hypot(x, y);
-    if (settings->hrange1090 && fo1090.distance > maxdistance1090) {
-        if (fo1090.addr != settings->follow_id) {
-            if (index < MAX_TRACKING_OBJECTS) {   // found, so used to be closer
-                Container[index].latitude = fo1090.latitude;
-                Container[index].longitude = fo1090.longitude;
-                Container[index].distance = fo1090.distance;
-                Container[index].dx = x;
-                Container[index].dy = y;
-                // but leave its timestamp alone, let it expire
-            }
-            return false;
-        }
+    if (fo1090.distance > maxdistance1090 && fo1090.addr != settings->follow_id) {
+        if (index < MAX_TRACKING_OBJECTS)     // found, used to be closer
+            Container[index].addr = 0;        // now far, expire it
+        if (settings->set1090)               // sample some far traffic too
+            sample_rssi_zone(mm.rssi, fo1090.distance, fo1090.altitude - ThisAircraft.altitude);
+if (settings->debug_flags & DEBUG_ADSB)
+Serial.println(F("parse_position(): dist too far"));
+        return false;
     }
     if (fo1090.distance == 0) {
         fo1090.bearing = 0;
@@ -1341,10 +1533,10 @@ static bool parse_position(int index)
             fo1090.bearing += 360;
     }
 
-if (settings->debug_flags & DEBUG_DEEPER) {
+if (settings->debug_flags & DEBUG_ADSB) {
 if (! (settings->nmea_d || settings->nmea2_d)) {
 Serial.print(fo1090.addr, HEX);
-Serial.print(" ADS-B altitude (ft): ");
+Serial.print(" ADS-B position: altitude (ft): ");
 Serial.print((int)(3.2808*fo1090.altitude));
 Serial.print(" distance (m): ");
 int d = (int)fo1090.distance;
@@ -1366,12 +1558,16 @@ Serial.println(mm.rssi);
 }
 }
     update_traffic_position(index);
+    ++rx_packets_counter;
     ++adsb_packets_counter;
     return true;
 }
 
 static bool parse_velocity(int i)
 {    
+if (settings->debug_flags & DEBUG_ADSB)
+Serial.println(F("... velocity packet"));
+
     // do not create a new entry for a velocity message,
     //   wait until position message arrives
     //int i = find_traffic_by_addr(fo1090.addr);
@@ -1382,10 +1578,18 @@ static bool parse_velocity(int i)
 
     container_t *cip = &Container[i];
 
+    if (cip->tx_type < TX_TYPE_TISB)  // no position - ignore velocity
+        return false;
+
     // if the aircraft sends velocity too often, don't process more than once per second
     if (cip->velocitytime == OurTime)
         return false;
     cip->velocitytime = OurTime;
+
+    // delayed CRC computation until here to minimize average CPU load
+    // by now we know: this aircraft is tracked and has new velocity data
+    if (opt_df17 != 0 && check_adsb_crc() == false)
+        return false;
 
     int ew_dir;
     int ew_velocity;
@@ -1487,14 +1691,28 @@ static bool parse_df17(int index)
 {
     yield();
 
-    container_t *cip = &Container[index];
-
     mm.type = msg[4] >> 3;   // Extended squitter message type.
     mm.sub = msg[4] & 7;     // Extended squitter message subtype.
+
+    // track jets from farther than non-jets
+    if (index < MAX_TRACKING_OBJECTS) {    // found
+        mm.is_jet = (Container[index].aircraft_type == AIRCRAFT_TYPE_JET);
+    } else if (maxcprdiff_used < maxcprdiff_set) {  // table is full
+        for (int i=0; i < MAX_TRACKING_OBJECTS; i++) {
+            if (excess[i].addr == fo1090.addr) {
+                if (excess[i].is_jet == false)
+                    return false;     // ignore traffic known to be far
+                mm.is_jet = true;      // known from a preceding identity message
+                break;
+            }
+        }
+    }
 
     if (mm.type >= 9 && mm.type <= 22 && mm.type != 19) {
 
         if (index < MAX_TRACKING_OBJECTS) {   // found
+
+            container_t *cip = &Container[index];
 
             // if the aircraft sends positions too often, don't process more than once per second
             if (cip->positiontime == OurTime)
@@ -1506,36 +1724,31 @@ static bool parse_df17(int index)
             // - don't, since then Mode-S data may be treated as "directional"
         }
 
-        return parse_position(index);
+        return parse_position(index);     // will check CRC later
 
     }
 
-    if (index == MAX_TRACKING_OBJECTS)   // not found, and not a position message
-        return false;
-
-    if (mm.type == 19 && (mm.sub == 1 || mm.sub == 2)) {
-
-        if (cip->tx_type < TX_TYPE_TISB)  // no position - ignore velocity
-            return false;
-
-        return parse_velocity(index);
-
-    }
-
-    if (mm.type >= 1 && mm.type <= 4) {
-
+    if (mm.type >= 1 && mm.type <= 4)
         return parse_identity(index);     // may add aircraft type to Mode S
 
+    if (mm.type == 19 && (mm.sub == 1 || mm.sub == 2)) {
+        if (index == MAX_TRACKING_OBJECTS) {  // not already tracked
+if (settings->debug_flags & DEBUG_ADSB)
+Serial.printf("...ignoring velocity packet from untracked aircraft\r\n");
+            return false;
+        }
+        return parse_velocity(index);
     }
 
-//Serial.printf("Not processed: DF=%d type=%d sub=%d\r\n", mm.frame, mm.type, mm.sub);
+if (settings->debug_flags & DEBUG_ADSB)
+Serial.printf("Not processed: DF=%d type=%d sub=%d\r\n", mm.frame, mm.type, mm.sub);
 
     return false;
 }
 
-#endif  // ESP32 || INCLUDE_LR2021
+#endif  // defined(INCLUDE_ES1090)
 
-#if defined(ESP32)  // may have a GNS5892 attached
+#if defined(ESP32) || defined(ENABLE_D1090_INPUT)   // ESP32 may have a GNS5892 attached
 
 // assume the n chars in buf[] include the starting '*' but not the ending ';'
 
@@ -1552,7 +1765,7 @@ static bool parse(char *buf, int n)
         i = 1;    // point to DF
     } else
     if (buf[0] == '+') {
-        if (settings->mode_s) {
+        if (settings->set1090) {
             if (n != 31 && n != 17)
                 return false;     // not a 112-bit ES nor 56-bit Mode-S
         } else {
@@ -1602,7 +1815,7 @@ https://aviation.stackexchange.com/questions/17610/what-icao-codes-are-reserved-
             // status messages, discard
             return false;
         default:
-if (settings->debug_flags & DEBUG_DEEPER) {
+if (settings->debug_flags & DEBUG_ADSB) {
 Serial.print("DF18 with unusual CF=");
 Serial.println((int)(msg[0] & 7));
 }
@@ -1617,19 +1830,19 @@ Serial.println((int)(msg[0] & 7));
 
     if (mm.frame == 0 || mm.frame == 4) {    // Mode S altitude replies
 
-        if (! settings->mode_s)
+        if (! settings->set1090)
             return false;
 
         float distance = estimate_distance_from_rssi(mm.rssi);
-        if ((settings->debug_flags & DEBUG_DEEPER) == 0) {
+        if ((settings->debug_flags & DEBUG_ADSB) == 0) {
             if (distance > 2*ALARM_ZONE_LOW)       // ignore weak signals
                 return false;
         }
         static uint32_t lasttime = 0;
         uint32_t thistime = millis();
         if (thistime < lasttime + 300) {       // some aircraft send bursts of messages
-//if ((settings->debug_flags & DEBUG_DEEPER) && ! (settings->debug_flags & DEBUG_ALARM))
-if ((settings->debug_flags & (DEBUG_DEEPER|DEBUG_ALARM)) == DEBUG_DEEPER)
+//if ((settings->debug_flags & DEBUG_ADSB) && ! (settings->debug_flags & DEBUG_ALARM))
+if ((settings->debug_flags & (DEBUG_ADSB|DEBUG_ALARM)) == DEBUG_ADSB)
 Serial.println("throttling Mode S message burst");
             return false;
         }
@@ -1640,7 +1853,7 @@ Serial.println("throttling Mode S message burst");
             msg[j++] = (hex2bin(buf[i]) << 4) | hex2bin(buf[i+1]);
             i += 2;
         }
-        addr = addr_from_crc( j );           // assume checksum OK, extract overlayed ICAO ID
+        addr = addr_from_crc();              // assume checksum OK, extract overlayed ICAO ID
         if (addr == 0)
             return false;
         if (addr == ThisAircraft.addr)       // somehow seeing ourselves
@@ -1656,8 +1869,8 @@ Serial.println("throttling Mode S message burst");
             cip = &Container[index];
             // if the aircraft has recently sent ADS-B position, don't process Mode S
             if (cip->positiontime == OurTime) {
-//if ((settings->debug_flags & DEBUG_DEEPER) && !(settings->debug_flags & DEBUG_ALARM))
-if ((settings->debug_flags & (DEBUG_DEEPER|DEBUG_ALARM)) == DEBUG_DEEPER)
+//if ((settings->debug_flags & DEBUG_ADSB) && !(settings->debug_flags & DEBUG_ALARM))
+if ((settings->debug_flags & (DEBUG_ADSB|DEBUG_ALARM)) == DEBUG_ADSB)
 Serial.println("ignoring S - have recent P");
                 return false;
             }
@@ -1725,6 +1938,48 @@ Serial.println("ignoring S - have recent P");
     return parse_df17(index);
 }
 
+#endif   // ESP32 || ENABLE_D1090_INPUT
+
+#if defined(ENABLE_D1090_INPUT)
+
+// called from NMEA.cpp NMEA_loop() when appropriate
+void D1090_bridge_buf(char c, char* buf, int& n)
+{
+  static bool input_complete = false;
+  if (input_complete)
+      n = 0;          // start a new input sentence
+  input_complete = false;
+
+  if (c=='*' || c=='+') {
+      buf1090[0] = c;            // start new sentence, drop any preceding data
+      n = 1;
+  } else if (n == 0) {
+      // wait for a valid starting char
+  } else if (c==';' || c=='\r' || c=='\n') {   // completed sentence
+      if (n > 14 /* && n <= 32 */ )
+          input_complete = true;
+      else
+          n = 0;                 // invalid, start over
+  } else {
+      buf1090[n++] = c;
+  }
+
+  yield();
+  if (! input_complete || n == 0)
+      return;
+
+  if (buf1090[0] == '*' || buf1090[0] == '+') {    // ADS-B data received
+      CPRRelative_precomp();   // only precomputes upon first fix or big change in position
+      (void) parse(buf1090, n);
+  }
+
+  //yield();
+  NMEA_bridge_sent = true;   // not really sent, but substantial processing
+}
+
+#endif   // ENABLE_D1090_INPUT
+
+#if defined(ESP32)   // may have a GNS5892 attached
 
 static void send5892(const char *cmd)
 {
@@ -1734,13 +1989,13 @@ static void send5892(const char *cmd)
 
 void play5892()
 {
-    if (settings->mode_s)
+    if (settings->set1090)
         send5892("#49-82");                     // all DFs, with RSSI
     else
         send5892("#49-03");                     // only DF 17 and 18, no RSSI
     //paused = false;
     //Serial.println("(GNS5892 un-paused)");
-    rx1090found = false;    // will be reset to true when a response arrives
+    rx1090found = 2;    // will be reset to 1 when a response arrives
 }
 
 static void pause5892()
@@ -1784,9 +2039,9 @@ void gns5892_setup()
   limit = 2000;
   while (Serial2.available() && --limit>0) {
       if (Serial2.read()=='#')
-          rx1090found = true;
+          rx1090found = 1;
   }
-  if (rx1090found)
+  if (rx1090found == 1)
       Serial.println(F(">>> GNS5892 module responded"));
   else
       Serial.println(F(">>> GNS5892 module did not respond yet"));
@@ -1796,7 +2051,7 @@ void gns5892_setup()
 void gns5892_test_mode()
 {
 /*
-    settings->mode_s = test_mode;
+    settings->set1090 = test_mode;
     pause5892();
     delay(200);
     play5892();
@@ -1809,13 +2064,11 @@ void gns5892_loop()
   //if (has_serial2 == false)
   //    return;
 
-  CPRRelative_precomp();   // only precomputes upon first fix or big change in position
-
   static uint32_t playtime = 0;
   // do not unpause GNS5892 until CPRRelative_precomp() has set reflat
-  if ((millis() > playtime + (rx1090found? 57700 : 1200)) && (reflat != 0 || !rx1090found)) {
+  if ((millis() > playtime + (rx1090found==1? 57700 : 1200)) && (reflat != 0 || rx1090found!=1)) {
       play5892();            // start GNS5892, and try and capture a #49 response
-      if ((settings->debug_flags & DEBUG_DEEPER) && (reflat != 0 && rx1090found)) {
+      if ((settings->debug_flags & DEBUG_ADSB) && (reflat != 0 && rx1090found==1)) {
           Serial.printf("ThisAircraft.baro_alt_diff = %.0f\r\n", ThisAircraft.baro_alt_diff);
           Serial.printf("OthAcfts Avg baro_alt_diff = %.0f\r\n", average_baro_alt_diff);
       }
@@ -1855,16 +2108,17 @@ void gns5892_loop()
       return;
 
   if (buf1090[0] == '*' || buf1090[0] == '+') {    // ADS-B data received
+      CPRRelative_precomp();   // only precomputes upon first fix or big change in position
       (void) parse(buf1090, n);
       yield();
   } else if (buf1090[0] == '#') {                 // response to commands
       Serial.write(buf1090, n);                   // copy to console
       Serial.println("");
       if (buf1090[1]=='4' && buf1090[2]=='9') {   // response to "play"
-          rx1090found = true;
+          rx1090found = 1;
           Serial.println(F(">>> GNS5892 module responded:"));
           char buf[16];
-          snprintf(buf, 16, "#39-00-00-%02X", settings->rx1090x);  // set comparator offset
+          snprintf(buf, 16, "#39-00-00-%02X", (unsigned int)(settings->gain1090 + 100));  // set comparator offset
           send5892(buf);
       }
   }
@@ -1875,51 +2129,34 @@ void gns5892_loop()
 #endif  // ESP32 - may have a GNS5892 attached
 
 
-const rf_proto_desc_t es1090_proto_desc = {
-  .name            = {'E','S', 0},
-  .type            = RF_PROTOCOL_ADSB_1090,
-  .modulation_type = RF_MODULATION_TYPE_PPM,
-  .preamble_type   = ES1090_PREAMBLE_TYPE,
-  .preamble_size   = ES1090_PREAMBLE_SIZE,
-  .syncword        = ES1090_SYNCWORD,
-  .syncword_size   = ES1090_SYNCWORD_SIZE,
-  .syncword_skip   = 0,
-  .net_id          = 0x0000, /* not in use */
-  .payload_type    = RF_PAYLOAD_INVERTED,
-  .payload_size    = ES1090_PAYLOAD_SIZE,
-  .payload_offset  = 0,
-  .crc_type        = ES1090_CRC_TYPE,
-  .crc_size        = ES1090_CRC_SIZE,
-
-  .bitrate         = RF_BITRATE_2000KBPS,
-  .deviation       = RF_FREQUENCY_DEVIATION_NONE,
-  .whitening       = RF_WHITENING_MANCHESTER,
-  .bandwidth       = RF_RX_BANDWIDTH_SS_1567KHZ,
-
-  .air_time        = ES1090_AIR_TIME,
-
-  .tm_type         = RF_TIMING_INTERVAL,
-  .tx_interval_min = ES1090_TX_INTERVAL_MIN,
-  .tx_interval_max = ES1090_TX_INTERVAL_MAX,
-  .slot0           = {0, 0},
-  .slot1           = {0, 0}
-};
-
 bool es1090_decode(void *pkt, container_t *this_aircraft, ufo_t *fop) {
 
 #if defined(INCLUDE_LR2021)
 
-    msg = (unsigned char *) pkt;
+#if defined(INCLUDE_ES1090)
+
+#if 1
+if (settings->debug_flags & DEBUG_ADSB) {
+Serial.print("es1090_decode() processing: ");
+Serial.println(bytes2Hex((byte *)pkt, (opt_df17 ? 14 : 11)));
+}
+#endif
+
+    CPRRelative_precomp();   // only precomputes upon first fix or big change in position
 
     EmptyMsg(&mm);        // start with a clean slate of all zeros
 
-    mm.frame = msg[0]>>3;    // Downlink Format
+    // the first byte was swallowed by the preamble and syncword
+    //msg = (unsigned char *) &pkt[-1];
+
+    // no, we instead filled in the missing byte in the data frame
+    msg = (unsigned char *) pkt;
+
+    //if (msg[0] != 0x8D)    // only DF17 is supposed to arrive here
+    //    return false;
 
     // the LR2021 reception setup only detects DF17
-    //if (mm.frame != 17) {
-        // all other DFs
-    //    return false;
-    //}
+    mm.frame = 17;    // Downlink Format
 
     //bool adsr = false;
     //bool tisb = false;
@@ -1929,11 +2166,19 @@ bool es1090_decode(void *pkt, container_t *this_aircraft, ufo_t *fop) {
         return false;
     if (addr == settings->ignore_id)      // ID told in settings to ignore
         return false;
-
+/*
+if (settings->debug_flags & DEBUG_ADSB) {
+Serial.print(F("es1090_decode()...  addr="));
+Serial.println(addr,HEX);
+}
+*/
     // save CPU cycles: don't process if data will not be used
     int index = find_traffic_by_addr(addr);
-    if (index < 0)                        // already tracked via other means
+    if (index < 0) {                      // already tracked via other means
+if (settings->debug_flags & DEBUG_ADSB)
+Serial.println(F("... tracked otherwise"));
         return false;
+    }
 
     // start with a clean slate
     //fo1090 = EmptyFO1090;
@@ -1949,12 +2194,16 @@ bool es1090_decode(void *pkt, container_t *this_aircraft, ufo_t *fop) {
     //else
         fo1090.tx_type = TX_TYPE_ADSB;
 
+    mm.rssi = RF_last_rssi;
+
     (void) parse_df17(index);
 
     // The code above adds ADS-B traffic data into the traffic table directly.
     // (That is because different data items arrive in separate ADS-B packets.)
     // Thus after returning to TrafficHelper ParseData() there is nothing left to do.
     // Therefore always return false here, as if the packet was rejected.
+
+#endif  // INCLUDE_ES1090
 
 #endif  // INCLUDE_LR2021
 
@@ -1963,8 +2212,42 @@ bool es1090_decode(void *pkt, container_t *this_aircraft, ufo_t *fop) {
 
 size_t es1090_encode(void *pkt, container_t *this_aircraft) {
 
-  /* No Tx on 1090 MHz until the system will eventually become certified */
+  /* No Tx on 1090 MHz */
 
   return (0);
 }
 
+const rf_proto_desc_t es1090_proto_desc = {
+  .name            = {'A','D','S','-','B', 0},
+  .type            = RF_PROTOCOL_ADSB_1090,
+  .modulation_type = RF_MODULATION_TYPE_PPM,
+  .preamble_type   = ES1090_PREAMBLE_TYPE,
+  .preamble_size   = ES1090_PREAMBLE_SIZE,
+  .syncword        = ES1090_SYNCWORD,
+  .syncword_size   = ES1090_SYNCWORD_SIZE,
+  .syncword_skip   = 0,
+  .net_id          = 0x0000, /* not in use */
+//.payload_type    = RF_PAYLOAD_INVERTED,   - this resulted in inverted data somehow
+  .payload_type    = RF_PAYLOAD_DIRECT,
+  .payload_size    = ES1090_PAYLOAD_SIZE,
+  .payload_offset  = 0,
+//.crc_type        = ES1090_CRC_TYPE,  - CRC check done in hardware, or later in es1090_decode()
+  .crc_type        = RF_CHECKSUM_TYPE_NONE,
+  .crc_size        = ES1090_CRC_SIZE,
+
+  .bitrate         = RF_BITRATE_2000KBPS,
+  .deviation       = RF_FREQUENCY_DEVIATION_NONE,
+  .whitening       = RF_WHITENING_MANCHESTER,
+  .bandwidth       = RF_RX_BANDWIDTH_SS_1567KHZ,
+
+  .air_time        = ES1090_AIR_TIME,
+
+  .decode          = &es1090_decode,
+  .encode          = &es1090_encode,
+
+  .tm_type         = RF_TIMING_INTERVAL,
+  .tx_interval_min = ES1090_TX_INTERVAL_MIN,
+  .tx_interval_max = ES1090_TX_INTERVAL_MAX,
+  .slot0           = {0, 0},
+  .slot1           = {0, 0}
+};

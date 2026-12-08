@@ -79,19 +79,20 @@ uint8_t RF_last_rx_len = 0;          // for variable-length FANET packets
 uint8_t current_RX_protocol;
 uint8_t current_TX_protocol;
 uint8_t dual_protocol = RF_SINGLE_PROTOCOL;
-//bool rx_flr_adsl = false;
+bool rx_flr_adsl = false;
 //uint8_t next_tx_protocol = 0;
 
 FreqPlan RF_FreqPlan;
 static bool RF_ready = false;
 
 const rfchip_ops_t *rf_chip = NULL;
+bool RF_SX12XX_RST_is_connected = true;
 
 const char *Protocol_ID[] = {
   [RF_PROTOCOL_NONE]      = "---",  // 0
   [RF_PROTOCOL_OGNTP]     = "OGN",
   [RF_PROTOCOL_PAW]       = "PAW",
-  [RF_PROTOCOL_ADSB_1090] = "ADB",
+  [RF_PROTOCOL_ADSB_1090] = "ADS",
   [RF_PROTOCOL_ADSB_UAT]  = "UAT",
   [RF_PROTOCOL_FANET]     = "FAN",
   [RF_PROTOCOL_LEGACY]    = "LEG",
@@ -108,34 +109,30 @@ struct protocol_duo
 };
 
 protocol_duo protocol_duos[] = {
-  {RF_PROTOCOL_LEGACY, RF_PROTOCOL_LATEST,  "L+T"},
-  {RF_PROTOCOL_LEGACY, RF_PROTOCOL_OGNTP,   "L+O"},
-  {RF_PROTOCOL_LEGACY, RF_PROTOCOL_ADSL,    "L+A"},
-  {RF_PROTOCOL_LEGACY,RF_PROTOCOL_ADSB_1090,"L+B"},
-  {RF_PROTOCOL_LATEST, RF_PROTOCOL_LEGACY,  "T+L"},
-  {RF_PROTOCOL_LATEST, RF_PROTOCOL_OGNTP,   "T+O"},
-  {RF_PROTOCOL_LATEST, RF_PROTOCOL_ADSL,    "T+A"},
-  {RF_PROTOCOL_LATEST, RF_PROTOCOL_FANET,   "T+F"},
-  {RF_PROTOCOL_LATEST, RF_PROTOCOL_PAW,     "T+P"},
-  {RF_PROTOCOL_LATEST,RF_PROTOCOL_ADSB_1090,"T+B"},
-  {RF_PROTOCOL_OGNTP,  RF_PROTOCOL_LEGACY,  "O+L"},
-  {RF_PROTOCOL_OGNTP,  RF_PROTOCOL_LATEST,  "O+T"},
-  {RF_PROTOCOL_OGNTP,  RF_PROTOCOL_ADSL,    "O+A"},
-  {RF_PROTOCOL_OGNTP, RF_PROTOCOL_ADSB_1090,"O+B"},
-  {RF_PROTOCOL_ADSL,   RF_PROTOCOL_OGNTP,   "A+O"},
-  {RF_PROTOCOL_ADSL,   RF_PROTOCOL_LEGACY,  "A+L"},
-  {RF_PROTOCOL_ADSL,   RF_PROTOCOL_LATEST,  "A+T"},
-  {RF_PROTOCOL_ADSL,  RF_PROTOCOL_ADSB_1090,"A+B"},
-  {RF_PROTOCOL_FANET,  RF_PROTOCOL_LATEST,  "F+T"},
-  {RF_PROTOCOL_FANET,  RF_PROTOCOL_OGNTP,   "F+O"},
-  {RF_PROTOCOL_FANET,  RF_PROTOCOL_PAW,     "F+P"},
-  {RF_PROTOCOL_FANET,  RF_PROTOCOL_ADSL,    "F+A"},
-  {RF_PROTOCOL_FANET,RF_PROTOCOL_ADSB_1090, "F+B"},
-  {RF_PROTOCOL_PAW,    RF_PROTOCOL_LATEST,  "P+T"},
-  {RF_PROTOCOL_PAW,    RF_PROTOCOL_OGNTP,   "P+O"},
-  {RF_PROTOCOL_PAW,    RF_PROTOCOL_FANET,   "P+F"},
-  {RF_PROTOCOL_PAW,    RF_PROTOCOL_ADSL,    "P+A"},
-  {RF_PROTOCOL_PAW, RF_PROTOCOL_ADSB_1090,  "P+B"},
+  {RF_PROTOCOL_LEGACY, RF_PROTOCOL_LATEST, "L+T"},
+  {RF_PROTOCOL_LEGACY, RF_PROTOCOL_OGNTP,  "L+O"},
+  {RF_PROTOCOL_LEGACY, RF_PROTOCOL_ADSL,   "L+A"},
+  {RF_PROTOCOL_LATEST, RF_PROTOCOL_LEGACY, "T+L"},
+  {RF_PROTOCOL_LATEST, RF_PROTOCOL_OGNTP,  "T+O"},
+  {RF_PROTOCOL_LATEST, RF_PROTOCOL_ADSL,   "T+A"},
+  {RF_PROTOCOL_LATEST, RF_PROTOCOL_FANET,  "T+F"},
+  {RF_PROTOCOL_LATEST, RF_PROTOCOL_PAW,    "T+P"},
+  {RF_PROTOCOL_OGNTP,  RF_PROTOCOL_LEGACY, "O+L"},
+  {RF_PROTOCOL_OGNTP,  RF_PROTOCOL_LATEST, "O+T"},
+  {RF_PROTOCOL_OGNTP,  RF_PROTOCOL_ADSL,   "O+A"},
+  {RF_PROTOCOL_ADSL,   RF_PROTOCOL_OGNTP,  "A+O"},
+  {RF_PROTOCOL_ADSL,   RF_PROTOCOL_LEGACY, "A+L"},
+  {RF_PROTOCOL_ADSL,   RF_PROTOCOL_LATEST, "A+T"},
+  {RF_PROTOCOL_FANET,  RF_PROTOCOL_LATEST, "F+T"},
+  {RF_PROTOCOL_FANET,  RF_PROTOCOL_OGNTP,  "F+O"},
+  {RF_PROTOCOL_FANET,  RF_PROTOCOL_PAW,    "F+P"},
+  {RF_PROTOCOL_FANET,  RF_PROTOCOL_ADSL,   "F+A"},
+  {RF_PROTOCOL_FANET,RF_PROTOCOL_ADSB_1090,"F+B"},
+  {RF_PROTOCOL_PAW,    RF_PROTOCOL_LATEST, "P+T"},
+  {RF_PROTOCOL_PAW,    RF_PROTOCOL_OGNTP,  "P+O"},
+  {RF_PROTOCOL_PAW,    RF_PROTOCOL_FANET,  "P+F"},
+  {RF_PROTOCOL_PAW,    RF_PROTOCOL_ADSL,   "P+A"},
+  {RF_PROTOCOL_PAW, RF_PROTOCOL_ADSB_1090, "P+B"},
   {RF_PROTOCOL_NONE, RF_PROTOCOL_NONE, NULL}
 };
 
@@ -155,13 +152,10 @@ const char *dual_protocol_lbl[] = {
   [RF_SINGLE_PROTOCOL] = "PROTOCOL",
   [RF_FLR_ADSL]        = "FLR_ADSL",
   [RF_FLR_FANET]       = "FLR_FANT",
-  [RF_FANET_FLR]       = "FANT_FLR",
-  [RF_FLR_PAW]         = "FLRM_PAW",
-  [RF_FLR_ADSB]        = "FLR_ADSB",
-  [RF_ADSL_ADSB]       = "ADSLADSB",
+  [RF_FLR_PAW]         = "FLR_PAW",
   [RF_FANET_PAW]       = "FANT_PAW",
   [RF_PAW_FANET]       = "PAW_FANT",
-  [RF_FANET_ADSB]      = "FNT_ADSB",
+  [RF_FANET_ADSB]      = "FANT_ADS",
   [RF_PAW_ADSB]        = "PAW_ADSB"
 };
 
@@ -175,11 +169,6 @@ const rf_proto_desc_t  *curr_rx_protocol_ptr;
 const rf_proto_desc_t  *curr_tx_protocol_ptr;
 const rf_proto_desc_t  *mainprotocol_ptr;
 const rf_proto_desc_t  *altprotocol_ptr;
-uint32_t current_frequency = 868200000;
-
-bool RF_last_from_add_on_radio;
-bool (*add_on_radio_decode)(void *, container_t *, ufo_t *);
-const rf_proto_desc_t  *add_on_radio_rx_protocol_ptr;
 
 static Slots_descr_t Time_Slots, *ts;
 static uint8_t       RF_timing = RF_TIMING_INTERVAL;
@@ -195,6 +184,18 @@ const uint8_t whitening_pattern[] PROGMEM = { 0x05, 0xb4, 0x05, 0xae, 0x14, 0xda
   0x04, 0xbc, 0xf6, 0x12, 0x2c, 0x01, 0xd9, 0x04, 0xb1, 0xd5, 0x03, 0xab, 0x06,
   0xcf, 0x08, 0xe6, 0xf2, 0x07, 0xd0, 0x12, 0xc2, 0x09, 0x34, 0x20 };
 */
+
+#if 0
+String Bin2Hex(byte *buffer, size_t size)
+{
+  String str = "";
+  for (int i=0; i < size; i++) {
+    byte c = buffer[i];
+    str += (c < 0x10 ? "0" : "") + String(c, HEX);
+  }
+  return str;
+}
+#endif
 
 uint8_t parity(uint32_t x) {
     uint8_t parity=0;
@@ -214,7 +215,6 @@ static void calc_txpower()
 {
   tx_power = 2;   /* 2 dBm is minimum for RFM95W on PA_BOOST pin */
 
-
   if (RF_FreqPlan.Plan == RF_BAND_AUTO)
       return;
 
@@ -225,78 +225,59 @@ static void calc_txpower()
       return;    // 869.525 MHz not legal in the region
   }
 
-//  if (rf_chip->type == RF_IC_LR2021)  tx_power = 6;  // 2 worked poorly
+  if (settings->txpower == RF_TX_POWER_FULL) {
 
-  if (settings->txpower == RF_TX_POWER_OFF
-   || settings->txpower == RF_TX_POWER_LOW)
-      return;
+    /* Load regional max. EIRP at first */
+    tx_power = RF_FreqPlan.MaxTxPower;
 
-  /* Load regional max. EIRP at first */
-  tx_power = RF_FreqPlan.MaxTxPower;
-
-  if (settings->relay >= RELAY_ONLY) {
-      if (tx_power > 8)  tx_power = 8;
-  }
-
-  if (rf_chip->type == RF_IC_LR1110 || rf_chip->type == RF_IC_LR2021) {
-#if 1
-    /*
-     * Enforce Tx power limit until confirmation that these
-     * chips are doing well when antenna is not connected
-     */
-    if (hw_info.model == SOFTRF_MODEL_CARD || hw_info.model == SOFTRF_MODEL_CARD_MK3) {
-        // sealed antenna
-        if (tx_power > 22)  tx_power = 22;
-    } else {
-        if (tx_power > 19)  tx_power = 19;
+    if (settings->relay >= RELAY_ONLY) {
+        if (tx_power > 8)  tx_power = 8;
     }
-#else
-    if (tx_power > 22)  tx_power = 22;
-#endif
 
-    //uint32_t frequency = RF_FreqPlan.getChanFrequency(0);
-    //bool high = (frequency > 1000000000) ; /* above 1GHz */
-    bool high = (RF_FreqPlan.BaseFreq > 1500000000);    // 1090 is LF for LR2021
-    if (high && tx_power > 13)  tx_power = 13;
-
-    /*
-     * >>> Is LR2021 switchless module design limited to 6 dBm?
-     */
-    //if (rf_chip->type == RF_IC_LR2021 && tx_power > 6)   tx_power = 6;
-    if (rf_chip->type == RF_IC_LR2021 && tx_power > 16)   tx_power = 16;
-
-  } else if (rf_chip->type == RF_IC_SX1262) {
-
-    /* SX1262 is unable to give more than 22 dBm */
-    //if (LMIC.txpow > 22)
-    //  LMIC.txpow = 22;
-    // The sx1262 has internal protection against antenna mismatch.
-    // But keep is a bit lower ayway
-    // The T-Echo instructions warn against using without an antenna.
-    if (tx_power > 19)  tx_power = 19;
-
-  } else {
-
-    /* SX1276 is unable to give more than 20 dBm */
-    //if (LMIC.txpow > 20)
-    //  LMIC.txpow = 20;
-  // Most T-Beams have an sx1276, it can give 20 dBm but only safe with a good antenna.
-  // Note that the regional legal limit RF_FreqPlan.MaxTxPower also applies,
-  //   it is only 14 dBm in EU, but 30 in Americas, India & Australia.
-  //if (hw_info.model != SOFTRF_MODEL_PRIME_MK2) {
+    if (rf_chip->type == RF_IC_LR1110) {
+#if 1
       /*
        * Enforce Tx power limit until confirmation
-       * that RFM95W is doing well
+       * that LR11xx is doing well
        * when antenna is not connected
        */
       if (tx_power > 17)  tx_power = 17;
-  //}
-  }
+#else
+      if (tx_power > 22)  tx_power = 22;
+#endif
 
-  if (settings->txpower != RF_TX_POWER_FULL) {  // nor OFF nor LOW
-      if (settings->txpower < tx_power) {
-          tx_power = settings->txpower;         // in the range -9 to +22
-      }
+      //uint32_t frequency = RF_FreqPlan.getChanFrequency(0);
+      //bool high = (frequency > 1000000000) ; /* above 1GHz */
+      bool high = (RF_FreqPlan.BaseFreq > 1000000000);  /* above 1GHz */
+      if (high && tx_power > 13) tx_power = 13;
+
+    } else if (rf_chip->type == RF_IC_SX1262) {
+
+      /* SX1262 is unable to give more than 22 dBm */
+      //if (LMIC.txpow > 22)
+      //  LMIC.txpow = 22;
+      // The sx1262 has internal protection against antenna mismatch.
+      // And yet the T-Echo instructions warn against using without an antenna.
+      // But keep is a bit lower ayway
+      if (tx_power > 19)  tx_power = 19;
+
+    } else {
+
+      /* SX1276 is unable to give more than 20 dBm */
+      //if (LMIC.txpow > 20)
+      //  LMIC.txpow = 20;
+    // Most T-Beams have an sx1276, it can give 20 dBm but only safe with a good antenna.
+    // Note that the regional legal limit RF_FreqPlan.MaxTxPower also applies,
+    //   it is only 14 dBm in EU, but 30 in Americas, India & Australia.
+    //if (hw_info.model != SOFTRF_MODEL_PRIME_MK2) {
+        /*
+         * Enforce Tx power limit until confirmation
+         * that RFM95W is doing well
+         * when antenna is not connected
+         */
+        if (tx_power > 17)  tx_power = 17;
+    //}
+    }
   }
 }
 
@@ -307,29 +288,41 @@ static void set_initial_protocol(uint8_t protocol)   // only used during RF_setu
   {
   case RF_PROTOCOL_ADSL:
     mainprotocol_ptr = &adsl_proto_desc;
+    protocol_encode = &adsl_encode;
+    protocol_decode = &adsl_decode;
     break;
   case RF_PROTOCOL_OGNTP:
     mainprotocol_ptr = &ogntp_proto_desc;
+    protocol_encode = &ogntp_encode;
+    protocol_decode = &ogntp_decode;
     break;
   case RF_PROTOCOL_PAW:
     mainprotocol_ptr = &paw_proto_desc;
+    protocol_encode = &paw_encode;
+    protocol_decode = &paw_decode;
     break;
   case RF_PROTOCOL_FANET:
     mainprotocol_ptr = &fanet_proto_desc;
+    protocol_encode = &fanet_encode;
+    protocol_decode = &fanet_decode;
     break;
-  case RF_PROTOCOL_ADSB_1090:
+  case RF_PROTOCOL_ADSB_1090:             // only usable as alt-protocol
     mainprotocol_ptr = &es1090_proto_desc;
+    protocol_encode = &es1090_encode;     // which does nothing
+    protocol_decode = &es1090_decode;
     break;
   case RF_PROTOCOL_LEGACY:
     mainprotocol_ptr = &legacy_proto_desc;
+    protocol_encode = &legacy_encode;     // encodes both LEGACY and LATEST
+    protocol_decode = &legacy_decode;     // decodes both LEGACY and LATEST
     break;
   case RF_PROTOCOL_LATEST:
   default:
     mainprotocol_ptr = &latest_proto_desc;
+    protocol_encode = &legacy_encode;     // encodes both LEGACY and LATEST
+    protocol_decode = &legacy_decode;     // decodes both LEGACY and LATEST
     break;
   }
-  protocol_decode = mainprotocol_ptr->decode;
-  protocol_encode = mainprotocol_ptr->encode;
 }
 
 /*
@@ -342,14 +335,14 @@ static void set_protocol_for_uplink()
   protocol_encode = &adsl_encode;
   current_RX_protocol = RF_PROTOCOL_ADSL;
   current_TX_protocol = RF_PROTOCOL_ADSL;
-  //rx_flr_adsl = false;
+  rx_flr_adsl = false;
   RF_FreqPlan.setPlan((uint8_t) settings->band, (uint8_t) RF_PROTOCOL_PAW);
   calc_txpower();
   set_channel(0);
 }
 */
 
-uint8_t manchester_decoded(uint8_t *buf)
+uint16_t manchester_decoded(uint8_t *buf)
 {
     uint8_t val1 = pgm_read_byte(&ManchesterDecode[*buf]);
     if (val1 & 0xF0)  // invalid value, rx error
@@ -365,75 +358,38 @@ uint8_t manchester_decoded(uint8_t *buf)
 
 static bool receive()
 {
+  bool sw_manchester = (curr_rx_protocol_ptr->whitening == RF_WHITENING_MANCHESTER
+                         && use_hardware_manchester == false);
   uint8_t crc8, pkt_crc8;
   uint16_t crc16, pkt_crc16;
-  uint32_t pkt_crc24;
   uint8_t i;
   bool success = false;
   RF_last_rx_len = 0;
 
-  // rf_chip_receive() does:
+  // rf_chip->receive() does:
   //   if not already listening:
   //     set up the radio chip
   //     start listening
   //   if nothing received return 0
   //   if packet arrived return its size
-  //   also sets RF_last_from_add_on_radio
-  uint8_t size = rf_chip_receive(RL_rxPacket);     // includes the CRC bytes unless hardware CRC
+  uint8_t size = rf_chip->receive(RL_rxPacket);     // includes the CRC bytes
 
   //receive_active = false;
 
 #if 0
-//if (settings->debug_flags & (DEBUG_DEEPER2 | DEBUG_ADSB))
-if (settings->debug_flags & DEBUG_ADSB) {
-if (size > 0)
+if (settings->debug_flags & DEBUG_DEEPER2) {
+if (! receive_active)   // polling said a packet was received
 {
-if (RF_last_from_add_on_radio) {
-Serial.print("add_on_chip received ");
-//else
-//Serial.print("rf_chip_receive() returned ");
+Serial.print("rf_chip->receive() returned ");
 Serial.print(size);
-Serial.print(" bytes at ms ");
-Serial.println(millis()-ref_time_ms);
+Serial.println(" bytes:");
 Serial.println(bytes2Hex((byte *)RL_rxPacket, size));
-}
 }
 }
 #endif
 
   if (size == 0)
       return false;
-
-  const rf_proto_desc_t *protocol_ptr;
-  bool sw_manchester;
-  if (RF_last_from_add_on_radio) {
-      protocol_ptr = add_on_radio_rx_protocol_ptr;
-      sw_manchester = (protocol_ptr->whitening == RF_WHITENING_MANCHESTER);
-  } else {   // packet from primary radio
-      protocol_ptr = curr_rx_protocol_ptr;
-      sw_manchester = (protocol_ptr->whitening == RF_WHITENING_MANCHESTER
-                         && use_hardware_manchester == false);
-  }
-  RF_last_protocol = protocol_ptr->type;
-  bool flr_adsl = (RF_last_protocol == RF_PROTOCOL_FLR_ADSL);
-
-/*
-if (settings->debug_flags) {
-Serial.println("receive()... flr_adsl=");
-Serial.print(flr_adsl);
-Serial.print("  RF_last_protocol=");
-Serial.println(RF_last_protocol);
-}
-*/
-
-  uint8_t crc_type = protocol_ptr->crc_type;
-  bool adsb = (RF_last_protocol == RF_PROTOCOL_ADSB_1090);
-  if (adsb) {
-      sw_manchester = (opt_df17 != 0);
-      if (sw_manchester == false && RL_rxPacket[0] != 0x8D)  // filter noisy & non-DF17 packets
-          return false;
-      //crc_type = RF_CHECKSUM_TYPE_NONE;  // CRC check done in hardware, or later in es1090_decode()
-  }
 
 #if 0
   // for reasons unknown, RadioLib returned RSSIs much lower than BASICMAC
@@ -444,62 +400,46 @@ Serial.println(RF_last_protocol);
   }
 #endif
 
-  if (flr_adsl) {
+  unsigned crc_type = curr_rx_protocol_ptr->crc_type;
+
+  if (rx_flr_adsl) {
     if (sw_manchester) {
-      // size = 58: (21 or) 24 payload + 2 CRC, Manchester encoded, + 6 remaining sync bytes
       // examine 2 later bytes in the sync word to identify the protocol
       // - that is 4 bytes before Manchester decoding
       uint8_t byte1 = manchester_decoded(&RL_rxPacket[0]);
       uint8_t byte2 = manchester_decoded(&RL_rxPacket[2]);
-      uint8_t byte3 = manchester_decoded(&RL_rxPacket[4]);
-      byte3 &= 0xFE;
-      if (byte1==FLR_ID_BYTE_1 && byte2==FLR_ID_BYTE_2 && byte3==FLR_ID_BYTE_3) {
-          protocol_ptr = &latest_proto_desc;
+      if (byte1==FLR_ID_BYTE_1 && byte2==FLR_ID_BYTE_2) {
           RF_last_protocol = RF_PROTOCOL_LATEST;
-          //crc_type = RF_CHECKSUM_TYPE_CCITT_FFFF;
-          size -= 6;     // skip unused sync bytes
-          // now size = 52. will Manchester decode into 26
-      } else if (byte1==ADSL_ID_BYTE_1 && byte2==ADSL_ID_BYTE_2 && byte3==ADSL_ID_BYTE_3) {
-          protocol_ptr = &adsl_proto_desc;
+          crc_type = RF_CHECKSUM_TYPE_CCITT_FFFF;
+      } else if (byte1==ADSL_ID_BYTE_1 && byte2==ADSL_ID_BYTE_2) {
           RF_last_protocol = RF_PROTOCOL_ADSL;
           crc_type = RF_CHECKSUM_TYPE_CRC_MODES;
-          size -= 10;     // skip 2 payload bytes (Manchester encoded) plus unused sync word
-                          // ADS-L packet 3 bytes shorter but CRC one byte longer than Legacy
-          // now size = 48 - later will Manchester decode into 24
+          size -= 4;        // packet 3 bytes shorter but CRC one byte longer than Legacy
       } else {
           RF_last_protocol = RF_PROTOCOL_NONE;
           //success = false;
-if (settings->debug_flags)
-Serial.printf("sw Unknown pkt protocol 0x%02x 0x%02x\r\n", byte1, byte2);
+//Serial.printf("sw Unidentified packet protocol 0x%02x 0x%02x\r\n", byte1, byte2);
           return false;
       }
     } else {  // Manchester hardware or no Manchester - assume inverted payload
-      // size = 29: 21 or 24 payload + 2 CRC + 3 remaining sync bytes
       // examine 2 later bytes in the sync word to identify the protocol
       // - that was 4 bytes before Manchester decoding
       uint8_t byte1 = ~RL_rxPacket[0];
       uint8_t byte2 = ~RL_rxPacket[1];
-      uint8_t byte3 = ~RL_rxPacket[2];
-      byte3 &= 0xFE;
       // a direct if(~RL_rxPacket[0]==FLR_ID_BYTE_1) failed!
       // - perhaps ~RL_rxPacket[0] is "upgraded" to an int with more bits?
-      if (byte1==FLR_ID_BYTE_1 && byte2==FLR_ID_BYTE_2 && byte3==FLR_ID_BYTE_3) {
-          protocol_ptr = &latest_proto_desc;
+      if (byte1==FLR_ID_BYTE_1 && byte2==FLR_ID_BYTE_2) {
           RF_last_protocol = RF_PROTOCOL_LATEST;
-          //crc_type = RF_CHECKSUM_TYPE_CCITT_FFFF;
-          size -= 3;     // skip sync word
-          // now size = 26
-      } else if (byte1==ADSL_ID_BYTE_1 && byte2==ADSL_ID_BYTE_2 && byte3==ADSL_ID_BYTE_3) {
-          protocol_ptr = &adsl_proto_desc;
+          crc_type = RF_CHECKSUM_TYPE_CCITT_FFFF;
+      } else if (byte1==ADSL_ID_BYTE_1 && byte2==ADSL_ID_BYTE_2) {
           RF_last_protocol = RF_PROTOCOL_ADSL;
           crc_type = RF_CHECKSUM_TYPE_CRC_MODES;
-          size -= 5;     // ADS-L packet is 3 bytes shorter but CRC one byte longer than Legacy
-          // now size = 24
+          size -= 2;        // packet 3 bytes shorter but CRC one byte longer than Legacy
       } else {
           RF_last_protocol = RF_PROTOCOL_NONE;
           //success = false;
-if (settings->debug_flags)
-Serial.printf("hw Unknown pkt protocol 0x%02x 0x%02x\r\n", byte1, byte2);
+Serial.printf("hw Unidentified packet protocol 0x%02x 0x%02x s.b. 0x%02x 0x%02x\r\n",
+byte1, byte2, FLR_ID_BYTE_1, FLR_ID_BYTE_2);
           return false;
       }
     }
@@ -515,20 +455,19 @@ Serial.printf("hw Unknown pkt protocol 0x%02x 0x%02x\r\n", byte1, byte2);
 //Serial.println(size);
 //Serial.println(bytes2Hex((byte *) RL_rxPacket, size));
 
-  u1_t offset = protocol_ptr->payload_offset;    // only nonzero for PAW
+  u1_t offset = curr_rx_protocol_ptr->payload_offset;    // only nonzero for PAW
 
   if (sw_manchester) {
 
-//Serial.print("sw size=");
-//Serial.println(size);
-
     invalid_manchester_counter = 0;
 
-    if (flr_adsl) {
+    if (rx_flr_adsl) {
+      // skip the unused sync bytes
+      size -= 3;
       // shift the payload bits as needed
-      byte val = manchester_decoded(&RL_rxPacket[4]);
-      byte prevbyte = val;
-      byte *p = &RL_rxPacket[6];     // skip the unused sync word
+      uint16_t val = manchester_decoded(&RL_rxPacket[4]);
+      byte prevbyte = (val & 0xFF);
+      byte *p = &RL_rxPacket[6];
       byte *r = &RxBuffer[0];
       for (u1_t i=0; i < size; i++) {
           val = manchester_decoded(p);
@@ -536,7 +475,6 @@ Serial.printf("hw Unknown pkt protocol 0x%02x 0x%02x\r\n", byte1, byte2);
           if (invalid_manchester_counter > 1) {
               // chances of passing CRC are slim, abort this packet
               ++invalid_manchester_packets;
-if (settings->debug_flags)
 Serial.println("invalid Manchester");
               return false;
           }
@@ -548,35 +486,22 @@ Serial.println("invalid Manchester");
       }
     } else {
       // single protocol, no bit-shifting needed, just copy by bytes
-      // note: payload inversion is built into manchester_decoded()?
-      // >>> TODO: actually FLR & ADS-L are not inverted, but ADS-B is?
+      // note: payload inversion is built into manchester_decoded()
       size -= offset;
       byte *p = &RL_rxPacket[offset+offset];
       for (u1_t i=0; i < size; i++) {
-          byte val = manchester_decoded(p);
+          uint16_t val = manchester_decoded(p);
 #if REJECT_INVALID_MANCHESTER
           if (invalid_manchester_counter > 1) {
               // chances of passing CRC are slim, abort this packet
               ++invalid_manchester_packets;
-if (settings->debug_flags)
-Serial.println("invalid Manchester");
               return false;
           }
 #endif
-          if (adsb) {
-              val = (~val);
-              // why needs to be inverted? (since manchester_decoded() inverts too?)
-              if (i == 0 && val != 0x8D) {  // filter noisy & non-DF17 packets
-if (settings->debug_flags)
-Serial.println("not DF17 packet");
-                  return false;
-              }
-          }
-          RxBuffer[i] = val;
+          RxBuffer[i] = (val & 0xFF);
           p += 2;
       }
-      //if (RF_last_from_add_on_radio == false)
-      //    RF_last_protocol = current_RX_protocol;
+      RF_last_protocol = current_RX_protocol;
     }
 
 #if !REJECT_INVALID_MANCHESTER
@@ -584,22 +509,24 @@ Serial.println("not DF17 packet");
         ++invalid_manchester_packets;
 #endif
 
-  } else {  // hardware Manchester or no Manchester
-
-    if (flr_adsl) {
+  } else {  // Manchester hardware or no Manchester
+    if (rx_flr_adsl) {
+      // skip the unused sync bytes
+      size -= 3;
       // shift the payload bits as needed
+      // assumes inverted payload
       byte *p = &RL_rxPacket[2];
       byte *q = &RL_rxPacket[3];
       byte *r = &RxBuffer[0];
       for (u1_t i=0; i < size; i++) {
-          *r++ = ~((*p << 7) | (*q >> 1));    // assumes inverted payload
+          *r++ = ~((*p << 7) | (*q >> 1));
           ++p;
           ++q;
       }
     } else {
       // single protocol, no bit-shifting needed, just copy by bytes
       size -= offset;
-      if (protocol_ptr->payload_type == RF_PAYLOAD_INVERTED) {
+      if (curr_rx_protocol_ptr->payload_type == RF_PAYLOAD_INVERTED) {
           for (u1_t i=0; i < size; i++) {
              RxBuffer[i] = ~RL_rxPacket[offset+i];
           }
@@ -608,81 +535,51 @@ Serial.println("not DF17 packet");
              RxBuffer[i] = RL_rxPacket[offset+i];
           }
       }
-      if (adsb) {
-          if (RxBuffer[0] != 0x8D) {  // filter noisy & non-DF17 packets
-if (settings->debug_flags)
-Serial.println("not DF17 packet");
-              return false;
-          }
-      }
-      //if (RF_last_from_add_on_radio == false)
-      //    RF_last_protocol = current_RX_protocol;
+      RF_last_protocol = current_RX_protocol;
     }
   }
 
-#if 1
-if (settings->debug_flags & DEBUG_DEEPER2) {
-Serial.print("After bit-shifting and Manchester decoding, rx size: ");
+#if 0
+Serial.print("After bit-shifting and Manchester decoding, size: ");
 Serial.println(size);
 Serial.println(bytes2Hex((byte *)RxBuffer, size));
-}
 #endif
+
+//Serial.println(bytes2Hex((byte *) RxBuffer, size));
 
   // now can compute and check the CRC
 
-  uint8_t size2 = size;
-  // for ADS-B opt_df17 == 0 returned just 11 bytes or opt_df17 != 0 returned 14
+  uint8_t size2 = size - curr_rx_protocol_ptr->crc_size;
 
-  if (adsb) {
+  switch (crc_type)
+  {
+  case RF_CHECKSUM_TYPE_CCITT_FFFF:    // includes FLR packet in FLR_ADSL dual mode
+    crc16 = 0xffff;  /* seed value */
+    break;
+  case RF_CHECKSUM_TYPE_CCITT_0000:
+    crc16 = 0x0000;  /* seed value */
+    break;
+  case RF_CHECKSUM_TYPE_CRC8_107:
+    crc8 = 0x71;     /* seed value */
+    break;
+  //case RF_CHECKSUM_TYPE_CRC_MODES:
+  //case RF_CHECKSUM_TYPE_GALLAGER:
+  //case RF_CHECKSUM_TYPE_NONE:
+  default:
+     /* crc left not initialized */
+    break;
+  }
 
-    success = true;    // CRC will be checked later
+  if (crc_type != RF_CHECKSUM_TYPE_CRC_MODES) {  // not ADS-L
 
-  } else if (RF_last_protocol == RF_PROTOCOL_ADSL) {
-
-    //if (ADSL_Packet::checkPI((uint8_t  *) RxBuffer, size))
-    // use table-driven version instead:
-    pkt_crc24 = (RxBuffer[size-3] << 16 | RxBuffer[size-2] << 8 | RxBuffer[size-1]);
-    if (calc_adsl_crc((const uint8_t *)RxBuffer, (uint8_t) size-3) == pkt_crc24) {
-      RF_last_crc = pkt_crc24;
-      success = true;
-    } else {
-      //success = false;
-if (settings->debug_flags)
-Serial.println("ADS-L CRC wrong");
-    }
-
-  } else {   // if (!adsb && RF_last_protocol != RF_PROTOCOL_ADSL)
-
-    size2 -= protocol_ptr->crc_size;
-
-    switch (crc_type)
+    switch (curr_rx_protocol_ptr->type)
     {
-    case RF_CHECKSUM_TYPE_CCITT_FFFF:    // includes FLR packet in FLR_ADSL dual mode
-      crc16 = 0xffff;  /* seed value */
-      break;
-    case RF_CHECKSUM_TYPE_CCITT_0000:
-      crc16 = 0x0000;  /* seed value */
-      break;
-    case RF_CHECKSUM_TYPE_CRC8_107:
-      crc8 = 0x71;     /* seed value */
-      break;
-    //case RF_CHECKSUM_TYPE_CRC_MODES:
-    //case RF_CHECKSUM_TYPE_GALLAGER:
-    //case RF_CHECKSUM_TYPE_NONE:
-    default:
-       /* crc left not initialized */
-      break;
-    }
-
-    switch (protocol_ptr->type)
-    {
-    case RF_PROTOCOL_LATEST:    // includes FLR packet in FLR_ADSL dual mode
+    case RF_PROTOCOL_LATEST:    // includes FLR_ADSL dual mode
     case RF_PROTOCOL_LEGACY:
       /* take in account NRF905/FLARM "address" bytes */
-      //crc16 = update_crc_ccitt(crc16, 0x31);
-      //crc16 = update_crc_ccitt(crc16, 0xFA);
-      //crc16 = update_crc_ccitt(crc16, 0xB6);
-      crc16 = 0x051E;
+      crc16 = update_crc_ccitt(crc16, 0x31);
+      crc16 = update_crc_ccitt(crc16, 0xFA);
+      crc16 = update_crc_ccitt(crc16, 0xB6);
       break;
     //case RF_PROTOCOL_OGNTP:
     //case RF_PROTOCOL_FANET:
@@ -690,7 +587,8 @@ Serial.println("ADS-L CRC wrong");
       break;
     }
 
-    for (i = 0; i < size2; i++) {
+    for (i = 0; i < size2; i++)
+    {
 
       switch (crc_type)
       {
@@ -708,8 +606,7 @@ Serial.println("ADS-L CRC wrong");
       }
 
 #if 0
-// no whitening in the new ADS-L-based PAW protocol
-      switch (protocol_ptr->whitening)
+      switch (curr_rx_protocol_ptr->whitening)
       {
       case RF_WHITENING_NICERF:
         RxBuffer[i] ^= pgm_read_byte(&whitening_pattern[i]);
@@ -722,63 +619,74 @@ Serial.println("ADS-L CRC wrong");
 #endif
     }
 
-    switch (crc_type)
-    {
-    case RF_CHECKSUM_TYPE_CCITT_FFFF:    // includes FLR packet in FLR_ADSL dual mode
-    case RF_CHECKSUM_TYPE_CCITT_0000:
-      pkt_crc16 = (RxBuffer[size-2] << 8 | RxBuffer[size-1]);
-      if (crc16 == pkt_crc16) {
-        RF_last_crc = crc16;
-        success = true;
-      } else {
-        //success = false;
-if (settings->debug_flags)
-Serial.println("FLR CRC wrong");
-      }
-      break;
-    case RF_CHECKSUM_TYPE_GALLAGER:
-      if (LDPC_Check((uint8_t  *) RxBuffer)) {
-        //success = false;
-if (settings->debug_flags)
-Serial.println("OGNTP CRC wrong");
-      } else {
-        success = true;
-      }
-      break;
-    case RF_CHECKSUM_TYPE_CRC8_107:
-      pkt_crc8 = RxBuffer[i];
-      if (crc8 == pkt_crc8) {
-        RF_last_crc = crc8;
-        success = true;
-      } else {
-        //success = false;
-if (settings->debug_flags)
-Serial.println("PAW external CRC8 wrong");
-      }
-      break;
-    //case RF_CHECKSUM_TYPE_NONE:   // includes ADS-B, its CRC will be checked later
-    default:
-      success = true;
-      break;
-    }
+  }
 
+  switch (crc_type)
+  {
+  case RF_CHECKSUM_TYPE_CCITT_FFFF:    // includes FLR packet in FLR_ADSL dual mode
+  case RF_CHECKSUM_TYPE_CCITT_0000:
+    pkt_crc16 = (RxBuffer[size-2] << 8 | RxBuffer[size-1]);
+    if (crc16 == pkt_crc16) {
+      RF_last_crc = crc16;
+      success = true;
+    } else {
+      //success = false;
+Serial.println("FLR CRC wrong");
+    }
+    break;
+  case RF_CHECKSUM_TYPE_CRC_MODES:    // includes ADSL packet in FLR_ADSL dual mode
+    //if (ADSL_Packet::checkPI((uint8_t  *) RxBuffer, size))
+    // use table-driven version instead:
+    if (check_adsl_crc((const uint8_t *)RxBuffer, (uint8_t) size)) {
+      //success = false;
+Serial.println("ADS-L CRC wrong");
+    } else {
+      RF_last_crc = (RxBuffer[size-3] << 16 | RxBuffer[size-2] << 8 | RxBuffer[size-1]);
+      success = true;
+    }
+    break;
+  case RF_CHECKSUM_TYPE_GALLAGER:
+    if (LDPC_Check((uint8_t  *) RxBuffer)) {
+      success = false;
+Serial.println("OGNTP CRC wrong");
+    } else {
+      success = true;
+    }
+    break;
+  case RF_CHECKSUM_TYPE_CRC8_107:
+    pkt_crc8 = RxBuffer[i];
+    if (crc8 == pkt_crc8) {
+      RF_last_crc = crc8;
+      success = true;
+    } else {
+      success = false;
+Serial.println("PAW external CRC8 wrong");
+    }
+    break;
+  //case RF_CHECKSUM_TYPE_NONE:
+  default:
+    success = true;
+    break;
   }
 
 #if 1
-if (success && (settings->debug_flags & DEBUG_DEEPER2)) {
+if (success && (settings->debug_flags  & DEBUG_DEEPER)) {
+uint8_t protocol = curr_rx_protocol_ptr->type;
+if (rx_flr_adsl)  protocol = RF_last_protocol;
 Serial.printf("RX in prot %d, time slot %d, sec %d(%d) + %d ms, RSSI %d\r\n",
-    RF_last_protocol, RF_current_slot, RF_time, (RF_time & 0x0F), millis()-ref_time_ms, RF_last_rssi);
+    protocol, RF_current_slot, RF_time, (RF_time & 0x0F), millis()-ref_time_ms, RF_last_rssi);
 }
 #endif
 
   if (success) {
       RF_last_rx_len = size2;    // needed for variable-length FANET packets
-      // if ADS-B, wait until CRC is checked
-      // if PAW, wait and see if ADSL decoding of the PAW payload will succeed
-      // if FANET, will sanity check in FANET decode()
-      // else increment packet count here:
-      if (! adsb && RF_last_protocol != RF_PROTOCOL_FANET && RF_last_protocol != RF_PROTOCOL_PAW)
+      if (curr_rx_protocol_ptr->type == RF_PROTOCOL_ADSB_1090)
+          ++adsb_packets_counter;
+      else if (curr_rx_protocol_ptr->type == RF_PROTOCOL_FANET)
+          ++fanet_packets_counter;
+      else if (curr_rx_protocol_ptr->type != RF_PROTOCOL_PAW)
           ++rx_packets_counter;
+      // else wait to see if ADSL decoding of the PAW payload will succeed
       return true;
   }
 
@@ -788,13 +696,11 @@ Serial.printf("RX in prot %d, time slot %d, sec %d(%d) + %d ms, RSSI %d\r\n",
 static uint8_t transmit(uint8_t passed_size) {
 
   bool sw_manchester = (curr_tx_protocol_ptr->whitening == RF_WHITENING_MANCHESTER
-                         && use_hardware_manchester == false);
+                         && ! use_hardware_manchester);
   u1_t crc8;
   u2_t crc16;
 
-  u1_t crc_type = curr_tx_protocol_ptr->crc_type;
-
-  switch (crc_type)
+  switch (curr_tx_protocol_ptr->crc_type)
   {
   case RF_CHECKSUM_TYPE_CCITT_0000:
     crc16 = 0x0000;  /* seed value */
@@ -812,18 +718,18 @@ static uint8_t transmit(uint8_t passed_size) {
     break;
   }
 
-  uint8_t size = curr_tx_protocol_ptr->payload_size;
   size_t length = 0;
 
-  switch (current_TX_protocol)
+  switch (curr_tx_protocol_ptr->type)
   {
   case RF_PROTOCOL_LEGACY:
   case RF_PROTOCOL_LATEST:
     /* take in account NRF905/FLARM "address" bytes */
-    //crc16 = update_crc_ccitt(crc16, 0x31);
-    //crc16 = update_crc_ccitt(crc16, 0xFA);
-    //crc16 = update_crc_ccitt(crc16, 0xB6);
-    crc16 = 0x051E;
+    crc16 = update_crc_ccitt(crc16, 0x31);
+    crc16 = update_crc_ccitt(crc16, 0xFA);
+    crc16 = update_crc_ccitt(crc16, 0xB6);
+    if (crc16 == 0)  // failed to allocate lookup table
+        return 0;
     break;
   case RF_PROTOCOL_PAW:
     /* insert Net ID */
@@ -832,10 +738,10 @@ static uint8_t transmit(uint8_t passed_size) {
     RL_txPacket[length++] = (u1_t) ((curr_tx_protocol_ptr->net_id >>  8) & 0x000000FF);
     RL_txPacket[length++] = (u1_t) ((curr_tx_protocol_ptr->net_id >>  0) & 0x000000FF);
     /* insert byte with payload size */
-    RL_txPacket[length++] = size;
+    RL_txPacket[length++] = curr_tx_protocol_ptr->payload_size;
 
     /* insert byte with CRC-8 seed value when necessary */
-    if (crc_type == RF_CHECKSUM_TYPE_CRC8_107) {
+    if (curr_tx_protocol_ptr->crc_type == RF_CHECKSUM_TYPE_CRC8_107) {
       RL_txPacket[length++] = crc8;
     }
     break;
@@ -846,19 +752,21 @@ static uint8_t transmit(uint8_t passed_size) {
     break;
   }
 
-  if (current_TX_protocol == RF_PROTOCOL_ADSL || current_TX_protocol == RF_PROTOCOL_OGNTP) {
-      // CRC was added by adsl_encode(), but not included within payload size
-      // similarly for OGNTP, CRC embedded in the payload
-      size += curr_tx_protocol_ptr->crc_size;   // 21 + 3 = 24 for ADS-L, 20 + 6 for OGNTP
-  }
-  // else CRC is computed and added to the packet below
-  if (current_TX_protocol == RF_PROTOCOL_FANET) {
+  uint8_t size = curr_tx_protocol_ptr->payload_size;
+  if (curr_tx_protocol_ptr->type == RF_PROTOCOL_FANET) {
       // FANET uses variable size packets
       size = passed_size;
   } else if (size != passed_size) {
       Serial.printf("size %d != passed_size %d\r\n", size, passed_size);
   }
   //uint8_t offset = curr_tx_protocol_ptr->payload_offset;    // only nonzero for PAW
+
+//  if (curr_tx_protocol_ptr->crc_type == RF_CHECKSUM_TYPE_CRC_MODES) {
+//      // CRC was computed by adsl_encode(), but not included within payload size
+//      size += curr_tx_protocol_ptr->crc_size;   // 21 + 3 = 24
+//  }
+//  // similarly for OGNTP, CRC embedded in the payload
+//  // else CRC is computed and added to the packet below
 
   bool inv = (curr_tx_protocol_ptr->payload_type == RF_PAYLOAD_INVERTED);
 
@@ -887,7 +795,7 @@ static uint8_t transmit(uint8_t passed_size) {
     //  break;
     //}
 
-    switch (crc_type)
+    switch (curr_tx_protocol_ptr->crc_type)
     {
     case RF_CHECKSUM_TYPE_CCITT_FFFF:
     case RF_CHECKSUM_TYPE_CCITT_0000:
@@ -912,7 +820,7 @@ Serial.println("Copied into RL_txPacket:");
 Serial.println(bytes2Hex((byte *) RL_txPacket, length));
 }
 */
-  switch (crc_type)
+  switch (curr_tx_protocol_ptr->crc_type)
   {
   case RF_CHECKSUM_TYPE_CCITT_FFFF:
   case RF_CHECKSUM_TYPE_CCITT_0000:
@@ -949,28 +857,8 @@ Serial.println(bytes2Hex((byte *) RL_txPacket, length));
     break;
   }
 
-#if 0
-if ((settings->debug_flags & DEBUG_DEEPER2) && (RF_time & 0x03)==0 && RF_current_slot==0) {
-Serial.print("raw tx pkt[");
-Serial.print(size);
-Serial.print("][");
-Serial.print(length);
-Serial.print("]:");
-if (crc_type == RF_CHECKSUM_TYPE_CCITT_FFFF) {
-Serial.print(" CRC=");
-Serial.print(crc16,HEX);
-Serial.print(" ");
-TxBuffer[size]   = ((crc16 >>  8) & 0xFF);
-TxBuffer[size+1] = ((crc16      ) & 0xFF);
-Serial.print(bytes2Hex((byte *) TxBuffer, size + 2));
-}
-Serial.println();
-Serial.println(bytes2Hex((byte *) RL_txPacket, length));
-}
-#endif
-
-//Serial.println("calling rf_chip_transmit()...");
-  int rl_state = rf_chip_transmit(RL_txPacket, length);
+//Serial.println("calling rf_chip->transmit()...");
+  int rl_state = rf_chip->transmit(RL_txPacket, length);
 
   if (rl_state == RADIOLIB_ERR_NONE) {
     //memset(RL_txPacket.payload, 0, sizeof(RL_txPacket.payload));   why ???
@@ -989,7 +877,7 @@ Serial.println(bytes2Hex((byte *) RL_txPacket, length));
 
   } else {
     // some other error occurred
-    Serial.print(F("tx failed, error code "));
+    Serial.print(F("tx failed, code "));
     Serial.println((int16_t) rl_state);
   }
 
@@ -1041,36 +929,41 @@ static void set_channel(uint8_t channel)
   bool refresh = true;
   if (RF_FreqPlan.Channels > 1)   // frequency hopping
       refresh = false;
-  else if (dual_protocol == RF_FLR_PAW || dual_protocol == RF_FLR_ADSB
-        || dual_protocol == RF_FLR_FANET || dual_protocol == RF_FANET_FLR)
-      refresh = false;    // protocol hopping
+  else if (dual_protocol == RF_FLR_PAW || dual_protocol == RF_FLR_FANET)  // protocol hopping
+      refresh = false;
   else if (settings->txpower != RF_TX_POWER_OFF
            && protocol != RF_PROTOCOL_FANET && protocol != RF_PROTOCOL_PAW)  // frequent tx
       refresh = false;
 
   if (refresh || channel != prev_channel || protocol != prev_protocol) {
 
-    current_frequency = RF_FreqPlan.getChanFrequency(channel);
+    uint32_t frequency = RF_FreqPlan.getChanFrequency(channel);
 
     /* correction of not more than 30 kHz is allowed */
     int8_t fc = settings->freq_corr;
     //if (rf_chip->type == RF_IC_SX1276) {
       /* Most of SX1262 designs use TCXO */
       // but allow frequency correction on it anyway
-    if (fc != 0 && RF_FreqPlan.Protocol != RF_PROTOCOL_ADSB_1090) {
+    if (fc != 0) {
       if (fc > 30) {
         fc = 30;
       } else if (fc < -30) {
         fc = -30;
       };
-      current_frequency += (fc * 1000);
+      frequency = frequency + (fc * 1000);
     }
 
-    // current_frequency will be loaded into the radio chip later
+    //if (receive_active) {     // done within rf_chip->setfreq()
+      //finishReceive();
+      //receive_active = false;
+    //}
+
+    if (rf_chip)
+      rf_chip->setfreq(frequency);
 
 if (settings->debug_flags & DEBUG_DEEPER2) {
-Serial.printf("[%d][%d] freq for band %d, prot %d (prev %d), channel %d Hz %d\r\n",
-RF_time, RF_current_slot, RF_FreqPlan.Plan, protocol, prev_protocol, channel, current_frequency);
+Serial.printf("Set freq for band %d, prot %d (prev %d), channel %d Hz %d\r\n",
+RF_FreqPlan.Plan, RF_FreqPlan.Protocol, prev_protocol, channel, frequency);
 }
 
     prev_channel  = channel;
@@ -1142,62 +1035,28 @@ byte RF_setup(void)
           Serial.println("set up FLR rx & tx + some OGNTP tx");
       }
   }
-  if (settings->rf_protocol==RF_PROTOCOL_LATEST && settings->altprotocol==RF_PROTOCOL_FANET) {
+  if ((settings->rf_protocol==RF_PROTOCOL_LATEST && settings->altprotocol==RF_PROTOCOL_FANET)
+  ||  (settings->rf_protocol==RF_PROTOCOL_FANET  && settings->altprotocol==RF_PROTOCOL_LATEST)) {
       dual_protocol = RF_FLR_FANET;
       if (settings->flr_adsl)
           Serial.println("set up FLR_FANET time slicing, FLR_ADSL rx + some ADSL tx");
       else
           Serial.println("set up FLR_FANET time slicing");
   }
-  if (settings->rf_protocol==RF_PROTOCOL_FANET && settings->altprotocol==RF_PROTOCOL_LATEST) {
-      dual_protocol = RF_FANET_FLR;
-      if (settings->flr_adsl)
-          Serial.println("set up FANET mode + some FLR_ADSL rx & tx");
-      else
-          Serial.println("set up FANET mode + FLR tx");
-  }
-  if (settings->rf_protocol==RF_PROTOCOL_ADSL && settings->altprotocol==RF_PROTOCOL_FANET) {
-      dual_protocol = RF_FLR_FANET;
-      if (settings->flr_adsl)
-          Serial.println("set up ADSL_FANET time slicing, FLR_ADSL rx + some FLR tx");
-      else
-          Serial.println("set up ADSL_FANET time slicing");
-  }
-  if (settings->rf_protocol==RF_PROTOCOL_OGNTP && settings->altprotocol==RF_PROTOCOL_FANET) {
-      dual_protocol = RF_FLR_FANET;
-      if (settings->flr_adsl)
-          Serial.println("set up FANET mode + some OGNTP, FLR & ADSL rx & tx");
-      else
-          Serial.println("set up FANET mode + some OGNTP rx & tx");
-  }  if (settings->rf_protocol==RF_PROTOCOL_LATEST && settings->altprotocol==RF_PROTOCOL_ADSB_1090) {
-      if (settings->flr_adsl) {
-          Serial.println("set up FLR+ADSL mode + ADSB rx");
-      } else {
-          Serial.println("set up FLR rx & tx + ADSB rx");
-      }
-      dual_protocol == RF_FLR_ADSB;
-  }
-  if (settings->rf_protocol==RF_PROTOCOL_ADSL && settings->altprotocol==RF_PROTOCOL_ADSB_1090) {
-      if (settings->flr_adsl) {
-          Serial.println("set up ADSL+FLR mode + ADSB rx");
-      } else {
-          Serial.println("set up ADSL rx & tx + ADSB rx");
-      }
-      dual_protocol == RF_ADSL_ADSB;
-  }
   if (settings->rf_protocol==RF_PROTOCOL_FANET && settings->altprotocol==RF_PROTOCOL_ADSL) {
-      dual_protocol = RF_FANET_FLR;
+      dual_protocol = RF_FLR_FANET;
       if (settings->flr_adsl)
-          Serial.println("set up FANET mode + some FLR_ADSL rx & tx");
+          Serial.println("set up FANET+ADSL time slicing, FLR_ADSL rx + ADSL tx");
       else
-          Serial.println("set up FANET mode + ADSL tx");
+          Serial.println("set up FANET+ADSL time slicing");
   }
   if (settings->rf_protocol==RF_PROTOCOL_FANET && settings->altprotocol==RF_PROTOCOL_OGNTP) {
-      dual_protocol = RF_FANET_FLR;
+      dual_protocol = RF_FLR_FANET;
+      Serial.println("set up FANET_OGNTP time slicing");
       if (settings->flr_adsl)
-          Serial.println("set up FANET mode + some FLR_ADSL rx & OGNTP tx");
+          Serial.println("set up FANET+OGNTP time slicing, FLR_ADSL rx, some ADSL tx");
       else
-          Serial.println("set up FANET mode + OGNTP tx");
+          Serial.println("set up FANET+OGNTP time slicing");
   }
   if ((settings->rf_protocol==RF_PROTOCOL_LATEST && settings->altprotocol==RF_PROTOCOL_PAW)
   ||  (settings->rf_protocol==RF_PROTOCOL_PAW    && settings->altprotocol==RF_PROTOCOL_LATEST)) {
@@ -1244,20 +1103,6 @@ byte RF_setup(void)
       else
           Serial.println("set up PAW+FANET time slicing");
   }
-  if (settings->rf_protocol==RF_PROTOCOL_FANET && settings->altprotocol==RF_PROTOCOL_ADSB_1090) {
-      dual_protocol = RF_FANET_ADSB;
-      if (settings->flr_adsl)
-          Serial.println("set up FANET+ADSB time slicing, some FLR & ADSL rx & tx");
-      else
-          Serial.println("set up FANET+ADSB time slicing");
-  }
-  if (settings->rf_protocol==RF_PROTOCOL_PAW && settings->altprotocol==RF_PROTOCOL_ADSB_1090) {
-      dual_protocol = RF_PAW_ADSB;
-      if (settings->flr_adsl)
-          Serial.println("set up PAW+ADSB time slicing, some FLR & ADSL rx & tx");
-      else
-          Serial.println("set up PAW+ADSB time slicing");
-  }
 
   SoC->SPI_begin();
 
@@ -1289,8 +1134,7 @@ void set_protocol_for_slot()
   // This arrangement is not used for time-slicing with FANET or PAW
 
   bool sec_3_7_11_15 = ((RF_time & 0x03) == 0x03);
-  uint32_t RF_time_7 = (RF_time & 0x07);
-  bool sec_3_11      = (RF_time_7 == 0x03);
+  bool sec_3_11      = ((RF_time & 0x07) == 0x03);
 
   if (RF_current_slot == 0) {
 
@@ -1298,70 +1142,67 @@ void set_protocol_for_slot()
         // new for MB204: allow combined FANET & PAW, with optional FLR_ADSL too
         if (settings->flr_adsl) {
             curr_rx_protocol_ptr = &flr_adsl_proto_desc;
-            // protocol_decode = &flr_adsl_decode;
+            protocol_decode = &flr_adsl_decode;
             if (sec_3_7_11_15) {
                 curr_tx_protocol_ptr = &adsl_proto_desc;
-                // protocol_encode = &adsl_encode;
+                protocol_encode = &adsl_encode;
             } else {
                 curr_tx_protocol_ptr = &latest_proto_desc;
-                // protocol_encode = &legacy_encode;
+                protocol_encode = &legacy_encode;
             }
         } else {
 /*
             if (sec_3_7_11_15) {
                 curr_rx_protocol_ptr = altprotocol_ptr;
-                // protocol_decode = altprotocol_decode;
+                protocol_decode = altprotocol_decode;
             } else {
                 curr_rx_protocol_ptr = mainprotocol_ptr;
-                // protocol_decode = mainprotocol_decode;
+                protocol_decode = mainprotocol_decode;
             }
 */
             // use same rx protocol as in preceding Slot 1
             if (current_RX_protocol == RF_PROTOCOL_PAW) {
                 curr_rx_protocol_ptr = &paw_proto_desc;
-                // protocol_decode = paw_decode;
+                protocol_decode = paw_decode;
             } else {
                 curr_rx_protocol_ptr = &fanet_proto_desc;
-                // protocol_decode = fanet_decode;
+                protocol_decode = fanet_decode;
             }
         }
     } else if (dual_protocol == RF_FLR_FANET || dual_protocol == RF_FLR_PAW) {
+        // RF_FLR_FANET may also mean FANET+ADSL or FANET+OGNTP
         if (sec_3_7_11_15 && settings->flr_adsl) {
             curr_rx_protocol_ptr = &flr_adsl_proto_desc;
-            // protocol_decode = &flr_adsl_decode;
+            protocol_decode = &flr_adsl_decode;
             if (settings->altprotocol == RF_PROTOCOL_ADSL) {
                 curr_tx_protocol_ptr = &latest_proto_desc;
-                // protocol_encode = &legacy_encode;
+                protocol_encode = &legacy_encode;
             } else {     // altprotocol is Latest or OGNTP
                 curr_tx_protocol_ptr = &adsl_proto_desc;
-                // protocol_encode = &adsl_encode;
+                protocol_encode = &adsl_encode;
             }
-        } else if (settings->rf_protocol != RF_PROTOCOL_PAW) {
-            // mainprotocol is not FANET nor PAW, it may be LATEST or ADSL or OGNTP
+        } else if (settings->rf_protocol != RF_PROTOCOL_FANET && settings->rf_protocol != RF_PROTOCOL_PAW) {
+            // mainprotocol is not FANET (or PAW), it may be LATEST or ADSL or OGNTP
             curr_tx_protocol_ptr = mainprotocol_ptr;
-            // protocol_encode = mainprotocol_encode;
+            protocol_encode = mainprotocol_encode;
             if (settings->flr_adsl) {
                 curr_rx_protocol_ptr = &flr_adsl_proto_desc;
-                // protocol_decode = &flr_adsl_decode;
+                protocol_decode = &flr_adsl_decode;
             } else {
                 curr_rx_protocol_ptr = mainprotocol_ptr;
-                // protocol_decode = mainprotocol_decode;
+                protocol_decode = mainprotocol_decode;
             }
-        }
-    } else if (dual_protocol == RF_FANET_FLR) {
-        // RF_FANET_FLR may also mean FANET+ADSL or FANET+OGNTP
-        curr_tx_protocol_ptr = altprotocol_ptr;
-        //if (settings->flr_adsl && (RF_time_7==3 || RF_time_7==6)) {   // seconds 3,6,11,14
-        if (sec_3_7_11_15 && settings->flr_adsl) {
-            curr_rx_protocol_ptr = &flr_adsl_proto_desc;
-            //if (settings->altprotocol == RF_PROTOCOL_LATEST)
-            //    curr_tx_protocol_ptr = &adsl_proto_desc;
-            //else
-            //    curr_tx_protocol_ptr = &latest_proto_desc;
-        } else {   // not flr_adsl, or not seconds 3,6,11,14
-            // transmit FLR (or ADS-L or OGNTP) in the blind like FANET+
-            curr_rx_protocol_ptr = mainprotocol_ptr;
-            //curr_tx_protocol_ptr = altprotocol_ptr;
+        } else if (settings->altprotocol != RF_PROTOCOL_FANET && settings->altprotocol != RF_PROTOCOL_PAW) {
+            // altprotocol is not FANET (or PAW), it may be LATEST or ADSL or OGNTP
+            curr_tx_protocol_ptr = altprotocol_ptr;
+            protocol_encode = altprotocol_encode;
+            if (settings->flr_adsl && settings->altprotocol != RF_PROTOCOL_OGNTP) {
+                curr_rx_protocol_ptr = &flr_adsl_proto_desc;
+                protocol_decode = &flr_adsl_decode;
+            } else {
+                curr_rx_protocol_ptr = altprotocol_ptr;
+                protocol_decode = altprotocol_decode;
+            }
         }
     } else if (sec_3_7_11_15 && settings->altprotocol != RF_PROTOCOL_NONE) {
         if (settings->altprotocol == RF_PROTOCOL_OGNTP) {
@@ -1369,15 +1210,15 @@ void set_protocol_for_slot()
                 // transmit ADS-L every 8 sec
                 curr_rx_protocol_ptr = &flr_adsl_proto_desc;
                 curr_tx_protocol_ptr = &adsl_proto_desc;
-                // protocol_decode = &flr_adsl_decode;
-                // protocol_encode = &adsl_encode;
+                protocol_decode = &flr_adsl_decode;
+                protocol_encode = &adsl_encode;
             } else {
                 // stay in main protocol
                 // - will transmit in OGNTP in Slot 1
                 curr_rx_protocol_ptr = mainprotocol_ptr;
                 curr_tx_protocol_ptr = mainprotocol_ptr;
-                // protocol_decode = mainprotocol_decode;
-                // protocol_encode = mainprotocol_encode;
+                protocol_decode = mainprotocol_decode;
+                protocol_encode = mainprotocol_encode;
             }
         } else if (settings->altprotocol == RF_PROTOCOL_ADSB_1090) {
             // will listen to ADS-B in Slot 1
@@ -1385,66 +1226,65 @@ void set_protocol_for_slot()
                 // transmit ADS-L every 8 sec
                 curr_rx_protocol_ptr = &flr_adsl_proto_desc;
                 curr_tx_protocol_ptr = &adsl_proto_desc;
-                // protocol_decode = &flr_adsl_decode;
-                // protocol_encode = &adsl_encode;
+                protocol_decode = &flr_adsl_decode;
+                protocol_encode = &adsl_encode;
             } else {
                 // stay in main protocol
                 curr_rx_protocol_ptr = mainprotocol_ptr;
                 curr_tx_protocol_ptr = mainprotocol_ptr;
-                // protocol_decode = mainprotocol_decode;
-                // protocol_encode = mainprotocol_encode;
+                protocol_decode = mainprotocol_decode;
+                protocol_encode = mainprotocol_encode;
             }
         } else {    // Latest+ADSL, or ADSL+Latest
             if (settings->flr_adsl
              && (settings->altprotocol == RF_PROTOCOL_LATEST
               || settings->altprotocol == RF_PROTOCOL_ADSL)) {
                 curr_rx_protocol_ptr = &flr_adsl_proto_desc;
-                // protocol_decode = &flr_adsl_decode;
+                protocol_decode = &flr_adsl_decode;
             } else {
                 curr_rx_protocol_ptr = mainprotocol_ptr;
-                // protocol_decode = mainprotocol_decode;
+                protocol_decode = mainprotocol_decode;
             }
             curr_tx_protocol_ptr = altprotocol_ptr;
-            // protocol_encode = altprotocol_encode;
+            protocol_encode = altprotocol_encode;
         }
     } else {    // single protocol, or not sec_3_7_11_15
         if (settings->flr_adsl
          && (settings->rf_protocol == RF_PROTOCOL_LATEST || settings->rf_protocol == RF_PROTOCOL_ADSL)) {
             curr_rx_protocol_ptr = &flr_adsl_proto_desc;
-            // protocol_decode = &flr_adsl_decode;
+            protocol_decode = &flr_adsl_decode;
         } else if (sec_3_7_11_15 && settings->flr_adsl && settings->rf_protocol == RF_PROTOCOL_OGNTP) {
             curr_rx_protocol_ptr = &flr_adsl_proto_desc;
-            // protocol_decode = &flr_adsl_decode;
+            protocol_decode = &flr_adsl_decode;
         } else {
             curr_rx_protocol_ptr = mainprotocol_ptr;
-            // protocol_decode = mainprotocol_decode;
+            protocol_decode = mainprotocol_decode;
         }
         // new for MB204: option for some transmit & receive of FLR & ADSL
         //   even while in single-protocol FANET or PAW mode:
         if (settings->rf_protocol == RF_PROTOCOL_FANET || settings->rf_protocol == RF_PROTOCOL_PAW) {
-            if (settings->flr_adsl && sec_3_7_11_15) {
-                // listen to flr_adsl instead of FANET/PAW in some Slot 0
+            if (settings->flr_adsl) {
+                // listen to flr_adsl instead of FANET/PAW one Slot 0
                 curr_rx_protocol_ptr = &flr_adsl_proto_desc;
-                // protocol_decode = &flr_adsl_decode;
-                if (sec_3_11) {
-                    // transmit in Latest protocol every 8 seconds
-                    curr_tx_protocol_ptr = &latest_proto_desc;
-                    // protocol_encode = &legacy_encode;
-                } else {  // sec_7_15
-                    // transmit in ADS-L once every 8 seconds
+                protocol_decode = &flr_adsl_decode;
+                if (sec_3_7_11_15) {
+                    // transmit in ADS-L once every 4 seconds
                     curr_tx_protocol_ptr = &adsl_proto_desc;
-                    // protocol_encode = &adsl_encode;
+                    protocol_encode = &adsl_encode;
+                } else {
+                    // transmit in Latest protocol in 3 of every 4 seconds
+                    curr_tx_protocol_ptr = &latest_proto_desc;
+                    protocol_encode = &legacy_encode;
                 }
-            } else {  // not flr_adsl or not sec_3_7_11_15
-                // skip rx & tx in flr_adsl in (most) Slot 0
+            } else {
+                // skip rx & tx in flr_adsl in Slot 0
                 // (but no actual FANET or PAW tx happens in Slot 0)
                 curr_tx_protocol_ptr = mainprotocol_ptr;
-                // protocol_encode = mainprotocol_encode;
-                // (already set rx to main protocol above)
+                protocol_encode = mainprotocol_encode;
             }
-        } else {    // single-protocol LATEST, ADSL or OGNTP (or ADSB, but no actual tx)
+        } else {    // single-protocol LATEST, ADSL or OGNTP
             curr_tx_protocol_ptr = mainprotocol_ptr;
-            // protocol_encode = mainprotocol_encode;
+            protocol_encode = mainprotocol_encode;
         }
     }
 
@@ -1455,10 +1295,10 @@ void set_protocol_for_slot()
 /*
         if (sec_3_7_11_15) {
             curr_rx_protocol_ptr = altprotocol_ptr;
-            // protocol_decode = altprotocol_decode;
+            protocol_decode = altprotocol_decode;
         } else {
             curr_rx_protocol_ptr = mainprotocol_ptr;
-            // protocol_decode = mainprotocol_decode;
+            protocol_decode = mainprotocol_decode;
         }
 */
         // PAW transmits 3x more often than FANET.
@@ -1467,18 +1307,18 @@ void set_protocol_for_slot()
         //if (millis() & 0x03)
         if (SoC->random(0,400) < 300) {
             curr_rx_protocol_ptr = &fanet_proto_desc;
-            // protocol_decode = &fanet_decode;
+            protocol_decode = &fanet_decode;
         } else {
             curr_rx_protocol_ptr = &paw_proto_desc;
-            // protocol_decode = &paw_decode;
+            protocol_decode = &paw_decode;
         }
         // TX protocol depends on a 3- or 4-step cycle:
         if (next_tx_protocol == 0) {
             curr_tx_protocol_ptr = &fanet_proto_desc;
-            // protocol_encode = &fanet_encode;
+            protocol_encode = &fanet_encode;
         } else {    // 1..3
             curr_tx_protocol_ptr = &paw_proto_desc;
-            // protocol_encode = &paw_encode;
+            protocol_encode = &paw_encode;
         }
 #else
         // synchronize rx & tx to maximize communications between SoftRF devices,
@@ -1493,119 +1333,93 @@ void set_protocol_for_slot()
         //   6  FANET  FANET
         //   7  FANET  PAW
         // but transmissions actually happen on average every 2 sec, with random variation
+        uint32_t RF_time_7 = (RF_time & 0x07);
         if (RF_time_7 == 0 || RF_time_7 == 5 || (RF_time_7 == 2 && dual_protocol == RF_PAW_FANET)) {
             curr_rx_protocol_ptr = &paw_proto_desc;
-            // protocol_decode = &paw_decode;
+            protocol_decode = &paw_decode;
         } else {
             curr_rx_protocol_ptr = &fanet_proto_desc;
-            // protocol_decode = &fanet_decode;
+            protocol_decode = &fanet_decode;
         }
         if (RF_time_7 == 3 || RF_time_7 == 6) {
             curr_tx_protocol_ptr = &fanet_proto_desc;
-            // protocol_encode = &fanet_encode;
+            protocol_encode = &fanet_encode;
         } else {
             curr_tx_protocol_ptr = &paw_proto_desc;
-            // protocol_encode = &paw_encode;
+            protocol_encode = &paw_encode;
         }
 #endif
     } else if (dual_protocol == RF_FANET_ADSB || dual_protocol == RF_PAW_ADSB) {
-        // new for MB210: allow combined FANET (or PAW) with ADSB
+        // for future use:
         if (sec_3_7_11_15) {
             curr_rx_protocol_ptr = altprotocol_ptr;     // ADSB
-            // protocol_decode = altprotocol_decode;
+            protocol_decode = altprotocol_decode;
         } else {
             curr_rx_protocol_ptr = mainprotocol_ptr;    // FANET or PAW
-            // protocol_decode = mainprotocol_decode;
+            protocol_decode = mainprotocol_decode;
         }
         curr_tx_protocol_ptr = mainprotocol_ptr;        // FANET or PAW
-        // protocol_encode = mainprotocol_encode;
+        protocol_encode = mainprotocol_encode;
     } else if (dual_protocol == RF_FLR_FANET) {
         // FANET+ (at least XCtracer) only transmits FLARM in Slot 1 of odd seconds (?)
-        // So listen for FLARM in Slot 1 every 4 seconds in odd seconds?
-        // But this reduces the reception of FANET by 25%
-        // and also still does not make FLARM reception of XCtracer very useful
-        curr_tx_protocol_ptr = &fanet_proto_desc;
-        if (sec_3_7_11_15) {
-            if (settings->rf_protocol == RF_PROTOCOL_OGNTP) {
-                curr_rx_protocol_ptr = &ogntp_proto_desc;
-                curr_tx_protocol_ptr = &ogntp_proto_desc;
-            } else if (settings->flr_adsl) {
-                curr_rx_protocol_ptr = &flr_adsl_proto_desc;
-            } else {
-                curr_rx_protocol_ptr = &fanet_proto_desc;
-            }
-        } else {
-            curr_rx_protocol_ptr = &fanet_proto_desc;
-            //curr_tx_protocol_ptr = &fanet_proto_desc;
-        }
-    } else if (dual_protocol == RF_FANET_FLR) {
-        // pure FANET in Slot 1, and mostly FANET in Slot 0 - similar to FANET+
-        curr_rx_protocol_ptr = &fanet_proto_desc;
-        curr_tx_protocol_ptr = &fanet_proto_desc;
-    } else if (dual_protocol == RF_FLR_PAW) {
-        // FANET+ (at least XCtracer) only transmits FLARM in Slot 1 of odd seconds (?)
-        // If SoftRF in FLR_PAW mode only listens to FLARM in Slot 0, will not see FANET+
-        // So listen for FLARM in Slot 1 every 4 seconds in odd seconds?
-        // But this reduces the reception of PAW by 25%
+        // So listen for FLARM in Slot 1 every 4 seconds in odd seconds
+        // This reduces the reception of FANET by 25%
         if (sec_3_7_11_15) {
             if (settings->flr_adsl) {
                 curr_rx_protocol_ptr = &flr_adsl_proto_desc;
-                // protocol_decode = &flr_adsl_decode;
+                protocol_decode = &flr_adsl_decode;
             } else {
                 curr_rx_protocol_ptr = &latest_proto_desc;
-                // protocol_decode = &legacy_decode;
+                protocol_decode = &legacy_decode;
             }
         } else {
-            curr_rx_protocol_ptr = &paw_proto_desc;
-            // protocol_decode = &paw_decode;
+            curr_rx_protocol_ptr = &fanet_proto_desc;
+            protocol_decode = &fanet_decode;
         }
+        curr_tx_protocol_ptr = &fanet_proto_desc;
+        protocol_encode = &fanet_encode;
+    } else if (dual_protocol == RF_FLR_PAW) {
+        curr_rx_protocol_ptr = &paw_proto_desc;
         curr_tx_protocol_ptr = &paw_proto_desc;
-        // protocol_encode = &paw_encode;
+        protocol_decode = &paw_decode;
+        protocol_encode = &paw_encode;
     } else if (sec_3_7_11_15 && settings->altprotocol == RF_PROTOCOL_OGNTP) {
         if (sec_3_11 && settings->flr_adsl && settings->rf_protocol != RF_PROTOCOL_ADSL) {
             // stay in main protocol - transmitted ADSL in slot 0
             curr_rx_protocol_ptr = mainprotocol_ptr;
             curr_tx_protocol_ptr = mainprotocol_ptr;
-            // protocol_decode = mainprotocol_decode;
-            // protocol_encode = mainprotocol_encode;
+            protocol_decode = mainprotocol_decode;
+            protocol_encode = mainprotocol_encode;
         } else {
             curr_rx_protocol_ptr = mainprotocol_ptr;
             curr_tx_protocol_ptr = &ogntp_proto_desc;
-            // protocol_decode = mainprotocol_decode;
-            // protocol_encode = &ogntp_encode;
+            protocol_decode = mainprotocol_decode;
+            protocol_encode = &ogntp_encode;
         }
     } else {
-        //curr_tx_protocol_ptr = mainprotocol_ptr;
-        // protocol_encode = mainprotocol_encode;
-        if (settings->altprotocol == RF_PROTOCOL_ADSB_1090 && ! sec_3_7_11_15) {
-            curr_rx_protocol_ptr = altprotocol_ptr;   // listen to ADS-B in Slot 1 in most seconds,
-            curr_tx_protocol_ptr = altprotocol_ptr;   //   rx and tx in main protocol every 4 sec
-            // protocol_decode = altprotocol_decode;
+        curr_tx_protocol_ptr = mainprotocol_ptr;
+        protocol_encode = mainprotocol_encode;
+        if (settings->altprotocol == RF_PROTOCOL_ADSB_1090) {
+            curr_rx_protocol_ptr = altprotocol_ptr;
+            protocol_decode = altprotocol_decode;
         } else {
-            if (settings->flr_adsl
-             && (settings->rf_protocol == RF_PROTOCOL_LATEST || settings->rf_protocol == RF_PROTOCOL_ADSL))
-                curr_rx_protocol_ptr = &flr_adsl_proto_desc;
-            else
-                curr_rx_protocol_ptr = mainprotocol_ptr;
-            curr_tx_protocol_ptr = mainprotocol_ptr;
-            // protocol_decode = mainprotocol_decode;
+            curr_rx_protocol_ptr = mainprotocol_ptr;
+            protocol_decode = mainprotocol_decode;
         }
     }
+    // note: no flr_adsl rx in slot 1 even if settings->flr_adsl
+    //   (other than sec_3_7_11_15 in dual_protocol RF_FLR_FANET)
   }
 
   current_RX_protocol = curr_rx_protocol_ptr->type;
   current_TX_protocol = curr_tx_protocol_ptr->type;
-  //rx_flr_adsl = (curr_rx_protocol_ptr == &flr_adsl_proto_desc);
-  // assign these function pointers in one place here instead of many above:
-  protocol_decode = curr_rx_protocol_ptr->decode;
-  protocol_encode = curr_tx_protocol_ptr->encode;
+  rx_flr_adsl = (curr_rx_protocol_ptr == &flr_adsl_proto_desc);
 
   if (prev_rx_protocol_ptr != curr_rx_protocol_ptr) {
       RF_FreqPlan.setPlan(settings->band, current_RX_protocol);
       calc_txpower();
       // tx will switch to curr_tx_protocol_ptr
   }
-
   RF_chip_channel();
 
 /*
@@ -1656,14 +1470,13 @@ void RF_loop()
   // send FANET messages, acks & relayed packets in the next Slot 1 rather than a later future one
   bool fast_lane = (fnf_queued_ack_id != 0 || fn_tx_pending_len > 0 /* || fanet relay pending */);
   if (fast_lane) {
-    uint32_t RF_time_7 = (RF_time & 0x07);
     if (TxTimeMarker2 < now_ms + 1020 || congested || fanet_acfts > 5) {
           fast_lane = false;
     } else if (dual_protocol == RF_FANET_PAW) {
-      if (RF_time_7 == 0 || RF_time_7 == 5)
+      if ((RF_time & 0x07) == 0 || (RF_time & 0x07) == 5)
           fast_lane = false;
     } else if (dual_protocol == RF_PAW_FANET) {
-      if (RF_time_7 == 0 || RF_time_7 == 2 || RF_time_7 == 5)
+      if ((RF_time & 0x07) == 0 || (RF_time & 0x07) == 2 || (RF_time & 0x07) == 5)
           fast_lane = false;
     } else if (dual_protocol == RF_FANET_ADSB) {
         if ((RF_time & 0x03) == 0x03)
@@ -1674,7 +1487,7 @@ void RF_loop()
       TxTimeMarker2 -= (1000 * ((TxTimeMarker2 - now_ms)/1000));
 
   // no need to adjust RF_time until setting up a new Time Slot
-  if (now_ms < RF_OK_until)
+  if (now_ms < RF_OK_until)      /* channel already computed */
       return;
 
   RF_time = OurTime;      // OurTime may have been updated in Time_loop since last RF_loop
@@ -1701,6 +1514,8 @@ void RF_loop()
     slot_base_ms -= 1000;
     ms_since_pps += 1000;
   }
+
+  bool sec_15 = ((RF_time & 0x0F) == 0x0F);
 
   if (ms_since_pps >= 380 && ms_since_pps < 800) {
 
@@ -1759,9 +1574,6 @@ void RF_loop()
             } else {              // FANET without PAW (may be with Latest or ADS-L)
                 interval = 3805 + 1000 * (fanet_acfts >> 1);
             }
-            // when there is a *lot* of traffic nearby, transmit less often
-            if (congested)
-                interval += 2000;
             // Slot 1 for this purpose is 805..1370, length 565 ms
             uint32_t when = SoC->random(0, 942);
             if (when < 565)       // 60% chance
@@ -1775,15 +1587,14 @@ void RF_loop()
             // 2 sec for alternating PAW(3x)+FANET, i.e. 2.7s for PAW and 8 for FANET
         }
     } else if (current_TX_protocol == RF_PROTOCOL_ADSB_1090) {
-        TxEndMarker = RF_OK_until;
-        TxTimeMarker = RF_OK_until;     // prevent transmission
+        TxTimeMarker = TxEndMarker;     // prevent transmission
     } else if (current_TX_protocol == RF_PROTOCOL_ADSL) {
         // For ADS-L the official time slot ends at 1000,
         // and also not supposed to transmit fix more than 500 ms old:
         // Only transmit ADS-L in Slot 0, except for relaying:
         TxEndMarker = slot_base_ms + 995;
         TxTimeMarker = TxEndMarker;         // prevent transmission (relay bypasses this)
-    } else if ((RF_time & 0x0F) == 0x0F && current_TX_protocol == RF_PROTOCOL_LATEST) {
+    } else if (sec_15 && current_TX_protocol == RF_PROTOCOL_LATEST) {
         // Some other receivers may mis-decrypt packets sent after the next PPS
         // so limit the transmissions to the pre-PPS half of the slot.
         TxEndMarker = slot_base_ms + 995;
@@ -1808,12 +1619,6 @@ void RF_loop()
     return;
   }
 
-  // when there is a *lot* of traffic nearby, transmit less often
-  if (congested) {
-    if ((RF_time & 0x01) ^ RF_current_slot)
-      TxTimeMarker = TxEndMarker;
-  }
-
 /*
   if (settings->debug_flags & DEBUG_DEEPER) {
       Serial.print("New freq at: ");
@@ -1822,15 +1627,14 @@ void RF_loop()
       Serial.println(RF_OK_until - slot_base_ms);
   }
 */
-#if 1
 if (settings->debug_flags & DEBUG_DEEPER) {
+int rxprot = (rx_flr_adsl? 0xD : current_RX_protocol);
 uint32_t txtime = ((current_TX_protocol==RF_PROTOCOL_FANET || current_TX_protocol==RF_PROTOCOL_PAW)?
                         TxTimeMarker2 : TxTimeMarker);
 Serial.printf("Prot %X/%d, Slot %d set for sec %d at PPS+%d ms, PPS %d, tx ok %d - %d, gd to %d\r\n",
-current_RX_protocol, current_TX_protocol, RF_current_slot, (RF_time & 0x0F),
+rxprot, current_TX_protocol, RF_current_slot, (RF_time & 0x0F),
 ms_since_pps, slot_base_ms, txtime, TxEndMarker, RF_OK_until);
 }
-#endif
 }
 
 bool RF_Transmit_Happened()
@@ -1879,7 +1683,7 @@ size_t RF_Encode(container_t *fop, bool wait)
 
   size_t size = 0;
 
-  if (protocol_encode && RF_Transmit_Ready(wait)) {
+  if (protocol_encode) {
 
     /* sanity checks: don't send bad data */
     const char *p = NULL;
@@ -1905,7 +1709,8 @@ size_t RF_Encode(container_t *fop, bool wait)
     }
 
     // encode in the current tx protocol
-    size = (*protocol_encode)((void *) &TxBuffer[0], fop);
+    if (RF_Transmit_Ready(wait)) 
+        size = (*protocol_encode)((void *) &TxBuffer[0], fop);
 
   }
 
@@ -1938,30 +1743,16 @@ bool RF_Transmit(size_t size, bool wait)   // called with no-wait only for RELAY
 
         if (current_TX_protocol != current_RX_protocol) {
             RF_FreqPlan.setPlan(settings->band, current_TX_protocol);
-            RF_chip_channel();
             calc_txpower();
+            RF_chip_channel();
         }
 
-/*
-uint32_t timing = (millis()- ref_time_ms);
-if (timing > 200 && timing < 400 && current_TX_protocol != 5 && current_TX_protocol != 2) {
-Serial.print("TX after end of Slot 1?  timing=");
-Serial.print(timing);
-Serial.print("  now=");
-Serial.print(millis());
-Serial.print("  TxEndMarker=");
-Serial.print(TxEndMarker);
-Serial.print("  current_TX_protocol=");
-Serial.println(current_TX_protocol);
-}
-*/
         if (settings->txpower != RF_TX_POWER_OFF) {
             RF_tx_size = transmit((uint8_t)size);
             if (RF_tx_size)
                 tx_packets_counter++;
 //else
 //Serial.println("... RF_tx_size=0");
-        }
 
 if (settings->debug_flags & DEBUG_DEEPER) {
 Serial.printf("TX in protocol %d at %d ms, size=%d, RF_tx_size=%d\r\n",
@@ -1969,6 +1760,7 @@ Serial.printf("TX in protocol %d at %d ms, size=%d, RF_tx_size=%d\r\n",
 if (settings->debug_flags & DEBUG_DEEPER2)
 Serial.println(bytes2Hex((byte *) TxBuffer, size));
 }
+        }
 
         if (current_TX_protocol == RF_PROTOCOL_FANET
          || current_TX_protocol == RF_PROTOCOL_PAW) {
@@ -1999,7 +1791,7 @@ Serial.println(bytes2Hex((byte *) TxBuffer, size));
         return (RF_tx_size != 0);
       }
 
-//Serial.println("... not RF_ready");
+Serial.println("... not RF_ready");
 
   return false;
 }
@@ -2035,8 +1827,9 @@ invalid_manchester_packets, adsb_packets_counter);
 
 void RF_Shutdown(void)
 {
-  if (rf_chip)
-    rf_chip_shutdown();
+  if (rf_chip) {
+    rf_chip->shutdown();
+  }
 }
 
 #if 0
