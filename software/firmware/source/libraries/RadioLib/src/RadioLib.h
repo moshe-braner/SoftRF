@@ -48,6 +48,8 @@
 #include "Hal.h"
 #if defined(RADIOLIB_BUILD_ARDUINO)
 #include "hal/Arduino/ArduinoHal.h"
+#elif defined(RADIOLIB_BUILD_GENERIC) && defined(ESP_PLATFORM)
+#include "hal/ESP-IDF/EspHal.h"
 #endif
 
 
@@ -61,6 +63,10 @@
 // print debug info
 #if RADIOLIB_DEBUG
   #pragma message(RADIOLIB_INFO)
+#endif
+
+#if CFG_TUD_CDC == 1 || ARDUINO_USB_CDC_ON_BOOT == 1 || defined(USBD_USE_CDC)
+  #warning "Use of USB CDC for debug output is not recommended (might stop on first sleep). Use hardware UART instead."
 #endif
 
 // check unknown/unsupported platform
@@ -79,6 +85,7 @@
 #include "modules/LR11x0/LR1120.h"
 #include "modules/LR11x0/LR1121.h"
 #include "modules/LR2021/LR2021.h"
+#include "modules/LR2021/LR2012.h"
 #include "modules/nRF24/nRF24.h"
 #include "modules/RF69/RF69.h"
 #include "modules/RFM2x/RFM22.h"
@@ -104,7 +111,22 @@
 
 // physical layer protocols
 #include "protocols/PhysicalLayer/PhysicalLayer.h"
+#include "protocols/AFSK/AFSK.h"
+#include "protocols/AX25/AX25.h"
+#include "protocols/Hellschreiber/Hellschreiber.h"
+#include "protocols/Morse/Morse.h"
+#include "protocols/Pager/Pager.h"
+#include "protocols/RTTY/RTTY.h"
+#include "protocols/SSTV/SSTV.h"
+#include "protocols/FSK4/FSK4.h"
+#include "protocols/APRS/APRS.h"
+#include "protocols/ExternalRadio/ExternalRadio.h"
 #include "protocols/Print/Print.h"
+#include "protocols/BellModem/BellModem.h"
+#include "protocols/LoRaWAN/LoRaWAN.h"
+#include "protocols/LoRaWAN/LoRaWANPacMan.h"
+#include "protocols/ADSB/ADSB.h"
+#include "protocols/SSDV/SSDV.h"
 
 // utilities
 #include "utils/CRC.h"

@@ -7,7 +7,6 @@ SX126x::SX126x(Module* mod) : PhysicalLayer() {
   this->freqStep = RADIOLIB_SX126X_FREQUENCY_STEP_SIZE;
   this->maxPacketLength = RADIOLIB_SX126X_MAX_PACKET_LENGTH;
   this->mod = mod;
-  this->XTAL = false;
   this->standbyXOSC = false;
   this->irqMap[RADIOLIB_IRQ_TX_DONE] = RADIOLIB_SX126X_IRQ_TX_DONE;
   this->irqMap[RADIOLIB_IRQ_RX_DONE] = RADIOLIB_SX126X_IRQ_RX_DONE;
@@ -21,11 +20,10 @@ SX126x::SX126x(Module* mod) : PhysicalLayer() {
   this->irqMap[RADIOLIB_IRQ_TIMEOUT] = RADIOLIB_SX126X_IRQ_TIMEOUT;
 }
 
-int16_t SX126x::begin(uint8_t cr, uint8_t syncWord, uint16_t preambleLength,
-                          float tcxoVoltage, bool useRegulatorLDO, bool fast) {
+int16_t SX126x::begin(uint8_t cr, uint8_t syncWord, uint16_t preambleLength) {
   // BW in kHz and SF are required in order to calculate LDRO for setModulationParams
   // set the defaults, this will get overwritten later anyway
-  this->bandwidthKhz = 500.0f;
+  this->bandwidthHz = RADIOLIB_UNIT_KILO(500);
   this->spreadingFactor = 9;
 
   // initialize configuration variables (will be overwritten during public settings configuration)
@@ -39,8 +37,7 @@ int16_t SX126x::begin(uint8_t cr, uint8_t syncWord, uint16_t preambleLength,
   this->implicitLen = 0xFF;
 
   // set module properties and perform initial setup
-  // mb: added "fast" option to skip module setup
-  int16_t state = this->modSetup(tcxoVoltage, useRegulatorLDO, RADIOLIB_SX126X_PACKET_TYPE_LORA, fast);
+  int16_t state = this->modSetup(RADIOLIB_SX126X_PACKET_TYPE_LORA);
   RADIOLIB_ASSERT(state);
 
   // configure publicly accessible settings
@@ -54,11 +51,8 @@ int16_t SX126x::begin(uint8_t cr, uint8_t syncWord, uint16_t preambleLength,
   RADIOLIB_ASSERT(state);
 
   // set publicly accessible settings that are not a part of begin method
-
-  if (! fast) {   // mb:
-  state = setCurrentLimit(60.0f);
+  state = setCurrentLimit(60.0);
   RADIOLIB_ASSERT(state);
-  }
 
   state = setDio2AsRfSwitch(true);
   RADIOLIB_ASSERT(state);
@@ -72,20 +66,18 @@ int16_t SX126x::begin(uint8_t cr, uint8_t syncWord, uint16_t preambleLength,
   return(state);
 }
 
-int16_t SX126x::beginFSK(float br, float freqDev, float rxBw, uint16_t preambleLength,
-                            float tcxoVoltage, bool useRegulatorLDO, bool fast) {
+int16_t SX126x::beginFSK(uint32_t br, uint32_t freqDev, uint32_t rxBw, uint16_t preambleLength) {
   // initialize configuration variables (will be overwritten during public settings configuration)
-  this->bitRate = 21333;                                  // 48.0 kbps
+  this->bitRateRaw = RADIOLIB_SX126X_BIT_RATE_RAW(48000);
   this->frequencyDev = 52428;                             // 50.0 kHz
   this->rxBandwidth = RADIOLIB_SX126X_GFSK_RX_BW_156_2;
-  this->rxBandwidthKhz = 156.2;
+  this->rxBandwidthHz = 156200;
   this->pulseShape = RADIOLIB_SX126X_GFSK_FILTER_GAUSS_0_5;
   this->crcTypeFSK = RADIOLIB_SX126X_GFSK_CRC_2_BYTE_INV;     // CCITT CRC configuration
   this->preambleLengthFSK = preambleLength;
 
   // set module properties and perform initial setup
-  // mb: added "fast" option to skip module setup
-  int16_t state = this->modSetup(tcxoVoltage, useRegulatorLDO, RADIOLIB_SX126X_PACKET_TYPE_GFSK, fast);
+  int16_t state = this->modSetup(RADIOLIB_SX126X_PACKET_TYPE_GFSK);
   RADIOLIB_ASSERT(state);
 
   // configure publicly accessible settings
@@ -98,39 +90,28 @@ int16_t SX126x::beginFSK(float br, float freqDev, float rxBw, uint16_t preambleL
   state = setRxBandwidth(rxBw);
   RADIOLIB_ASSERT(state);
 
-  if (! fast) {   // mb:
-  state = setCurrentLimit(60.0f);
+  state = setCurrentLimit(60.0);
   RADIOLIB_ASSERT(state);
-  }
 
   state = setPreambleLength(preambleLength);
   RADIOLIB_ASSERT(state);
 
   // set publicly accessible settings that are not a part of begin method
-
-  if (! fast) {   // mb:
   uint8_t sync[] = {0x12, 0xAD};
   state = setSyncWord(sync, 2);
   RADIOLIB_ASSERT(state);
-  }
 
   state = setDataShaping(RADIOLIB_SHAPING_NONE);
   RADIOLIB_ASSERT(state);
 
-  if (! fast) {   // mb:
   state = setEncoding(RADIOLIB_ENCODING_NRZ);
   RADIOLIB_ASSERT(state);
-  }
 
-  if (! fast) {   // mb:
   state = variablePacketLengthMode(RADIOLIB_SX126X_MAX_PACKET_LENGTH);
   RADIOLIB_ASSERT(state);
-  }
 
-  if (! fast) {   // mb:
   state = setCRC(2);
   RADIOLIB_ASSERT(state);
-  }
 
   state = setDio2AsRfSwitch(true);
   RADIOLIB_ASSERT(state);
@@ -138,9 +119,9 @@ int16_t SX126x::beginFSK(float br, float freqDev, float rxBw, uint16_t preambleL
   return(state);
 }
 
-int16_t SX126x::beginBPSK(float br, float tcxoVoltage, bool useRegulatorLDO) {
+int16_t SX126x::beginBPSK(uint32_t br) {
   // set module properties and perform initial setup
-  int16_t state = this->modSetup(tcxoVoltage, useRegulatorLDO, RADIOLIB_SX126X_PACKET_TYPE_BPSK);
+  int16_t state = this->modSetup(RADIOLIB_SX126X_PACKET_TYPE_BPSK);
   RADIOLIB_ASSERT(state);
 
   // configure publicly accessible settings
@@ -154,15 +135,13 @@ int16_t SX126x::beginBPSK(float br, float tcxoVoltage, bool useRegulatorLDO) {
   return(state);
 }
 
-int16_t SX126x::beginLRFHSS(uint8_t bw, uint8_t cr, bool narrowGrid, float tcxoVoltage, bool useRegulatorLDO) {
-  this->lrFhssGridNonFcc = narrowGrid;
-  
+int16_t SX126x::beginLRFHSS(uint8_t bw, uint8_t cr, bool narrowGrid) {
   // set module properties and perform initial setup
-  int16_t state = this->modSetup(tcxoVoltage, useRegulatorLDO, RADIOLIB_SX126X_PACKET_TYPE_LR_FHSS);
+  int16_t state = this->modSetup(RADIOLIB_SX126X_PACKET_TYPE_LR_FHSS);
   RADIOLIB_ASSERT(state);
 
   // set publicly accessible settings that are not a part of begin method
-  state = setCurrentLimit(60.0f);
+  state = setCurrentLimit(60.0);
   RADIOLIB_ASSERT(state);
 
   state = setDio2AsRfSwitch(true);
@@ -176,14 +155,15 @@ int16_t SX126x::beginLRFHSS(uint8_t bw, uint8_t cr, bool narrowGrid, float tcxoV
   this->rxBandwidth = 0;
   this->frequencyDev = 0;
   this->pulseShape = RADIOLIB_SX126X_GFSK_FILTER_GAUSS_1;
-  state = setBitRate(0.48828125f);
+  state = setBitRate(488);
   RADIOLIB_ASSERT(state);
 
-  return(setLrFhssConfig(bw, cr));
+  return(setLrFhssConfig(bw, cr, narrowGrid));
 }
 
-int16_t SX126x::setLrFhssConfig(uint8_t bw, uint8_t cr, uint8_t hdrCount, uint16_t hopSeqId) {
+int16_t SX126x::setLrFhssConfig(uint8_t bw, uint8_t cr, bool narrowGrid, uint8_t hdrCount, uint16_t hopSeqId) {
   // check and cache all parameters
+  this->lrFhssGridNonFcc = narrowGrid;
   RADIOLIB_CHECK_RANGE((int8_t)cr, (int8_t)RADIOLIB_SX126X_LR_FHSS_CR_5_6, (int8_t)RADIOLIB_SX126X_LR_FHSS_CR_1_3, RADIOLIB_ERR_INVALID_CODING_RATE);
   this->lrFhssCr = cr;
   RADIOLIB_CHECK_RANGE((int8_t)bw, (int8_t)RADIOLIB_SX126X_LR_FHSS_BW_39_06, (int8_t)RADIOLIB_SX126X_LR_FHSS_BW_1574_2, RADIOLIB_ERR_INVALID_BANDWIDTH);
@@ -202,6 +182,9 @@ int16_t SX126x::reset(bool verify) {
   this->mod->hal->delay(1);
   this->mod->hal->digitalWrite(this->mod->getRst(), this->mod->hal->GpioLevelHigh);
 
+  // reset current frequency - this will force the next frequency configuration to redo calibration
+  this->freqHz = 0;
+
   // return immediately when verification is disabled
   if(!verify) {
     return(RADIOLIB_ERR_NONE);
@@ -211,7 +194,9 @@ int16_t SX126x::reset(bool verify) {
   RadioLibTime_t start = this->mod->hal->millis();
   while(true) {
     // try to set mode to standby
-    int16_t state = standby();
+    // force usage of RC standby here - if this is being called during startup,
+    // and user set standbyXOSC to true with TCXO, this would attempt to use the TCXO
+    int16_t state = standby(RADIOLIB_SX126X_STANDBY_RC);
     if(state == RADIOLIB_ERR_NONE) {
       // standby command successful
       return(RADIOLIB_ERR_NONE);
@@ -228,7 +213,7 @@ int16_t SX126x::reset(bool verify) {
   }
 }
 
-int16_t SX126x::transmit(const uint8_t* data, size_t len, uint8_t addr, uint8_t airtime) {
+int16_t SX126x::transmit(const uint8_t* data, size_t len, uint8_t addr) {
   // set mode to standby
   int16_t state = standby();
   RADIOLIB_ASSERT(state);
@@ -250,14 +235,8 @@ int16_t SX126x::transmit(const uint8_t* data, size_t len, uint8_t addr, uint8_t 
   }
 
   // calculate timeout in ms (5ms + 500 % of expected time-on-air)
-  RadioLibTime_t timeout;
-  if (airtime != 0) {   // MB: added option of pre-known air time
-      timeout = 5 + (airtime * 5);
-  } else {
-      //timeout = 5 + (getTimeOnAir(len) * 5) / 1000;
-      timeout = 5 + (getTimeOnAir(len) >> 8);   // mb:
-  }
-  //RADIOLIB_DEBUG_BASIC_PRINTLN("Timeout in %lu ms", timeout);  mb:
+  RadioLibTime_t timeout = 5 + (getTimeOnAir(len) * 5) / 1000;
+  RADIOLIB_DEBUG_BASIC_PRINTLN("Timeout in %lu ms", timeout);
 
   // start transmission
   state = startTransmit(data, len, addr);
@@ -296,7 +275,7 @@ int16_t SX126x::transmit(const uint8_t* data, size_t len, uint8_t addr, uint8_t 
   return(finishTransmit());
 }
 
-int16_t SX126x::receive(uint8_t* data, size_t len, RadioLibTime_t timeout, uint8_t airtime) {
+int16_t SX126x::receive(uint8_t* data, size_t len, RadioLibTime_t timeout) {
   // set mode to standby
   int16_t state = standby();
   RADIOLIB_ASSERT(state);
@@ -304,21 +283,14 @@ int16_t SX126x::receive(uint8_t* data, size_t len, RadioLibTime_t timeout, uint8
   RadioLibTime_t timeoutInternal = timeout;
   if(!timeoutInternal) {
     // calculate timeout (500 % of expected time-one-air)
-    if (airtime != 0) {   // MB: added option of pre-known air time
-      timeoutInternal = (airtime * 5);
-    } else {
-      size_t maxLen = len;
-      if(len == 0) { maxLen = RADIOLIB_SX126X_MAX_PACKET_LENGTH; }
-      //timeoutInternal = (getTimeOnAir(maxLen) * 5) / 1000;
-      timeoutInternal = (getTimeOnAir(maxLen) >> 8);   // mb:
-    }
+    size_t maxLen = len;
+    if(len == 0) { maxLen = RADIOLIB_SX126X_MAX_PACKET_LENGTH; }
+    timeoutInternal = (getTimeOnAir(maxLen) * 5) / 1000;
   }
-
   RADIOLIB_DEBUG_BASIC_PRINTLN("Timeout in %lu ms", timeoutInternal);
 
   // start reception
-  //uint32_t timeoutValue = (uint32_t)(((float)timeoutInternal * 1000.0f) / 15.625f);
-  uint32_t timeoutValue = (uint32_t)(((float)timeoutInternal * (1000.0f / 15.625f)));   // mb:
+  uint32_t timeoutValue = (uint32_t)(((float)timeoutInternal * 1000.0f) / 15.625f);
   state = startReceive(timeoutValue);
   RADIOLIB_ASSERT(state);
 
@@ -446,7 +418,8 @@ int16_t SX126x::scanChannel() {
       .detPeak = RADIOLIB_SX126X_CAD_PARAM_DEFAULT,
       .detMin = RADIOLIB_SX126X_CAD_PARAM_DEFAULT,
       .exitMode = RADIOLIB_SX126X_CAD_PARAM_DEFAULT,
-      .timeout = 0,
+      .rxTimeout = 0,
+      .rxSymbols = 0,
       .irqFlags = RADIOLIB_IRQ_CAD_DEFAULT_FLAGS,
       .irqMask = RADIOLIB_IRQ_CAD_DEFAULT_MASK,
     },
@@ -454,9 +427,9 @@ int16_t SX126x::scanChannel() {
   return(this->scanChannel(cfg));
 }
 
-int16_t SX126x::scanChannel(const ChannelScanConfig_t &config) {
+int16_t SX126x::scanChannel(const ChannelScanConfig_t &cfg) {
   // set mode to CAD
-  int state = startChannelScan(config);
+  int state = startChannelScan(cfg);
   RADIOLIB_ASSERT(state);
 
   // wait for channel activity detected or timeout
@@ -476,15 +449,6 @@ int16_t SX126x::hopLRFHSS() {
   int16_t state = this->setLRFHSSHop(this->lrFhssHopNum % 16);
   RADIOLIB_ASSERT(state);
   return(clearIrqStatus());
-}
-
-int16_t SX126x::finishTransmit() {
-  // clear interrupt flags
-  int16_t state = clearIrqStatus();
-  RADIOLIB_ASSERT(state);
-
-  // set mode to standby to disable transmitter/RF switch
-  return(standby());
 }
 
 int16_t SX126x::finishReceive() {
@@ -524,7 +488,17 @@ int16_t SX126x::startReceiveDutyCycle(uint32_t rxPeriod, uint32_t sleepPeriod, R
     return(RADIOLIB_ERR_INVALID_SLEEP_PERIOD);
   }
 
-  int16_t state = startReceiveCommon(RADIOLIB_SX126X_RX_TIMEOUT_INF, irqFlags, irqMask);
+  // set up Rx mode
+  RadioModeConfig_t cfg = {
+    .receive = {
+      .timeout = RADIOLIB_SX126X_RX_TIMEOUT_INF,
+      .syncSymbols = 0,
+      .irqFlags = irqFlags,
+      .irqMask = irqMask,
+      .len = 0,
+    }
+  };
+  int16_t state = this->stageMode(RADIOLIB_RADIO_MODE_RX, &cfg);
   RADIOLIB_ASSERT(state);
 
   const uint8_t data[6] = {(uint8_t)((rxPeriodRaw >> 16) & 0xFF), (uint8_t)((rxPeriodRaw >> 8) & 0xFF), (uint8_t)(rxPeriodRaw & 0xFF),
@@ -533,44 +507,18 @@ int16_t SX126x::startReceiveDutyCycle(uint32_t rxPeriod, uint32_t sleepPeriod, R
 }
 
 int16_t SX126x::startReceiveDutyCycleAuto(uint16_t senderPreambleLength, uint16_t minSymbols, RadioLibIrqFlags_t irqFlags, RadioLibIrqFlags_t irqMask) {
-  if(senderPreambleLength == 0) {
-    senderPreambleLength = this->preambleLengthLoRa;
-  } else if (senderPreambleLength > this->preambleLengthLoRa) {
-    // the unit must be configured to expect a preamble length at least as long as the sender is using
-    return(RADIOLIB_ERR_INVALID_PREAMBLE_LENGTH);
-  }
-  if(minSymbols == 0) {
-    if (this->spreadingFactor <= 6) {
-      minSymbols = 12;
-    } else {
-      minSymbols = 8;
+  // calculate the sleep and wake periods
+  uint32_t wakePeriod = 0;
+  uint32_t sleepPeriod = 0;
+  DataRate_t dr = {
+    .lora = {
+      .spreadingFactor = this->spreadingFactor,
+      .bandwidth = this->bandwidthHz,
+      .codingRate = this->codingRate,
     }
-  }
-
-  // worst case is that the sender starts transmitting when we're just less than minSymbols from going back to sleep.
-  // in this case, we don't catch minSymbols before going to sleep,
-  // so we must be awake for at least that long before the sender stops transmitting.
-  uint16_t sleepSymbols = senderPreambleLength - 2 * minSymbols;
-
-  // if we're not to sleep at all, just use the standard startReceive.
-  if(2 * minSymbols > senderPreambleLength) {
-    return(startReceive(RADIOLIB_SX126X_RX_TIMEOUT_INF, irqFlags, irqMask));
-  }
-
-  uint32_t symbolLength = ((uint32_t)(10 * 1000) << this->spreadingFactor) / (10 * this->bandwidthKhz);
-  uint32_t sleepPeriod = symbolLength * sleepSymbols;
-  RADIOLIB_DEBUG_BASIC_PRINTLN("Auto sleep period: %lu", (long unsigned int)sleepPeriod);
-
-  // when the unit detects a preamble, it starts a timer that will timeout if it doesn't receive a header in time.
-  // the duration is sleepPeriod + 2 * wakePeriod.
-  // The sleepPeriod doesn't take into account shutdown and startup time for the unit (~1ms)
-  // We need to ensure that the timeout is longer than senderPreambleLength.
-  // So we must satisfy: wakePeriod > (preamblePeriod - (sleepPeriod - 1000)) / 2. (A)
-  // we also need to ensure the unit is awake to see at least minSymbols. (B)
-  uint32_t wakePeriod = RADIOLIB_MAX(
-    (symbolLength * (senderPreambleLength + 1) - (sleepPeriod - 1000)) / 2, // (A)
-    symbolLength * (minSymbols + 1)); //(B)
-  RADIOLIB_DEBUG_BASIC_PRINTLN("Auto wake period: %lu", (long unsigned int)wakePeriod);
+  };
+  int16_t state = calculateRxDutyCycle(senderPreambleLength, this->preambleLengthLoRa, minSymbols, &dr, &wakePeriod, &sleepPeriod);
+  RADIOLIB_ASSERT(state);
 
   // If our sleep period is shorter than our transition time, just use the standard startReceive
   if(sleepPeriod < this->tcxoDelay + 1016) {
@@ -578,39 +526,6 @@ int16_t SX126x::startReceiveDutyCycleAuto(uint16_t senderPreambleLength, uint16_
   }
 
   return(startReceiveDutyCycle(wakePeriod, sleepPeriod, irqFlags, irqMask));
-}
-
-int16_t SX126x::startReceiveCommon(uint32_t timeout, RadioLibIrqFlags_t irqFlags, RadioLibIrqFlags_t irqMask) {
-  // ensure we are in standby
-  int16_t state = standby();
-  RADIOLIB_ASSERT(state);
-
-  // set DIO mapping
-  if(timeout != RADIOLIB_SX126X_RX_TIMEOUT_INF) {
-    irqMask |= (1UL << RADIOLIB_IRQ_TIMEOUT);
-  }
-  state = setDioIrqParams(getIrqMapped(irqFlags), getIrqMapped(irqMask));
-  RADIOLIB_ASSERT(state);
-
-  // set buffer pointers
-  state = setBufferBaseAddress();
-  RADIOLIB_ASSERT(state);
-
-  // clear interrupt flags
-  state = clearIrqStatus();
-  RADIOLIB_ASSERT(state);
-
-  // restore original packet length
-  uint8_t modem = getPacketType();
-  if(modem == RADIOLIB_SX126X_PACKET_TYPE_LORA) {
-    state = setPacketParams(this->preambleLengthLoRa, this->crcTypeLoRa, this->implicitLen, this->headerType, this->invertIQEnabled);
-  } else if(modem == RADIOLIB_SX126X_PACKET_TYPE_GFSK) {
-    state = setPacketParamsFSK(this->preambleLengthFSK, this->preambleDetLength, this->crcTypeFSK, this->syncWordLength, RADIOLIB_SX126X_GFSK_ADDRESS_FILT_OFF, this->whitening, this->packetType);
-  } else {
-    return(RADIOLIB_ERR_UNKNOWN);
-  }
-
-  return(state);
 }
 
 int16_t SX126x::readData(uint8_t* data, size_t len) {
@@ -635,7 +550,6 @@ int16_t SX126x::readData(uint8_t* data, size_t len) {
   // get packet length and Rx buffer offset
   uint8_t offset = 0;
   size_t length = getPacketLength(true, &offset);
-
   if((len != 0) && (len < length)) {
     // user requested less data than we got, only return what was requested
     length = len;
@@ -647,10 +561,6 @@ int16_t SX126x::readData(uint8_t* data, size_t len) {
 
   // clear interrupt flags
   state = clearIrqStatus();
-
-  // MB: abort if nothing was received
-  if (length == 0)
-    return RADIOLIB_ERR_PACKET_TOO_SHORT;
 
   // check if CRC failed - this is done after reading data to give user the option to keep them
   RADIOLIB_ASSERT(crcState);
@@ -665,7 +575,8 @@ int16_t SX126x::startChannelScan() {
       .detPeak = RADIOLIB_SX126X_CAD_PARAM_DEFAULT,
       .detMin = RADIOLIB_SX126X_CAD_PARAM_DEFAULT,
       .exitMode = RADIOLIB_SX126X_CAD_PARAM_DEFAULT,
-      .timeout = 0,
+      .rxTimeout = 0,
+      .rxSymbols = 0,
       .irqFlags = RADIOLIB_IRQ_CAD_DEFAULT_FLAGS,
       .irqMask = RADIOLIB_IRQ_CAD_DEFAULT_MASK,
     },
@@ -673,7 +584,7 @@ int16_t SX126x::startChannelScan() {
   return(this->startChannelScan(cfg));
 }
 
-int16_t SX126x::startChannelScan(const ChannelScanConfig_t &config) {
+int16_t SX126x::startChannelScan(const ChannelScanConfig_t &cfg) {
   // check active modem
   if(getPacketType() != RADIOLIB_SX126X_PACKET_TYPE_LORA) {
     return(RADIOLIB_ERR_WRONG_MODEM);
@@ -687,15 +598,19 @@ int16_t SX126x::startChannelScan(const ChannelScanConfig_t &config) {
   this->mod->setRfSwitchState(Module::MODE_RX);
 
   // set DIO pin mapping
-  state = setDioIrqParams(getIrqMapped(config.cad.irqFlags), getIrqMapped(config.cad.irqMask));
+  state = setDioIrqParams(getIrqMapped(cfg.cad.irqFlags), getIrqMapped(cfg.cad.irqMask));
   RADIOLIB_ASSERT(state);
 
   // clear interrupt flags
   state = clearIrqStatus();
   RADIOLIB_ASSERT(state);
 
+  // set LoRa symbol timeout
+  state = setLoRaSymbNumTimeout(cfg.cad.rxSymbols);
+  RADIOLIB_ASSERT(state);
+  
   // set mode to CAD
-  state = setCad(config.cad.symNum, config.cad.detPeak, config.cad.detMin, config.cad.exitMode, config.cad.timeout);
+  state = setCad(cfg.cad.symNum, cfg.cad.detPeak, cfg.cad.detMin, cfg.cad.exitMode, cfg.cad.rxTimeout);
   return(state);
 }
 
@@ -726,32 +641,15 @@ float SX126x::getRSSI(bool packet) {
   if(packet) { 
     // get last packet RSSI from packet status
     uint32_t packetStatus = getPacketStatus();
-    uint8_t rssiPkt = packetStatus & 0xFF;
-    //return(-1.0 * rssiPkt/2.0);  // mb: skip FP div
-    return(-0.5f * (float) rssiPkt);
+    uint8_t rssiPkt = (getPacketType() == RADIOLIB_SX126X_PACKET_TYPE_LORA) ?
++                      (uint8_t)((packetStatus >> 16) & 0xFF) : (uint8_t)(packetStatus & 0xFF);
+    return(-0.5f * (float)rssiPkt);
   } else {
     // get instantaneous RSSI value
     uint8_t rssiRaw = 0;
     this->mod->SPIreadStream(RADIOLIB_SX126X_CMD_GET_RSSI_INST, &rssiRaw, 1);
-    return(-0.5f * (float)rssiRaw);  // mb: skip FP div
+    return(-0.5f * (float)rssiRaw);
   }
-}
-
-// mb: add integer version
-int8_t SX126x::getRSSIint( /* always packet */ ) {
-    // get last packet RSSI from packet status
-    uint32_t packetStatus = getPacketStatus();
-    if(getPacketType() == RADIOLIB_SX126X_PACKET_TYPE_LORA)
-        packetStatus = (packetStatus >> 16) & 0xFF;   // RssiPkt
-        // datasheet says:
-        // Average over last packet received of RSSI
-    else
-        packetStatus &= 0xFF;  // RssiAvg
-        // datasheet says:
-        // RSSI average over payload of received packet. Latched upon the pkt_done IRQ.
-    packetStatus >>= 1;
-    int8_t rssiPkt = (int8_t) packetStatus;
-    return -rssiPkt;
 }
 
 float SX126x::getSNR() {
@@ -764,19 +662,17 @@ float SX126x::getSNR() {
   uint32_t packetStatus = getPacketStatus();
   uint8_t snrPkt = (packetStatus >> 8) & 0xFF;
   if(snrPkt < 128) {
-    //return(snrPkt/4.0);
-    return(snrPkt * 0.25f);  // mb:
+    return((float)snrPkt * 0.25f);
   } else {
-    //return((snrPkt - 256)/4.0);
-    return((snrPkt - 256) * 0.25f);  // mb:
+    return((float)(snrPkt - 256) * 0.25f);
   }
 }
 
-float SX126x::getFrequencyError() {
+int32_t SX126x::getFrequencyError() {
   // check active modem
   uint8_t modem = getPacketType();
   if(modem != RADIOLIB_SX126X_PACKET_TYPE_LORA) {
-    return(0.0f);
+    return(0);
   }
 
   // read the raw frequency error register values
@@ -787,21 +683,18 @@ float SX126x::getFrequencyError() {
   RADIOLIB_ASSERT(state);
   state = readRegister(RADIOLIB_SX126X_REG_FREQ_ERROR_RX_CRC + 2, &efeRaw[2], 1);
   RADIOLIB_ASSERT(state);
-  uint32_t efe = ((uint32_t) efeRaw[0] << 16) | ((uint32_t) efeRaw[1] << 8) | efeRaw[2];
-  efe &= 0x0FFFFF;
-
-  float error = 0;
+  uint32_t raw = ((uint32_t) efeRaw[0] << 16) | ((uint32_t) efeRaw[1] << 8) | efeRaw[2];
+  raw &= 0x0FFFFF;
 
   // check the first bit
-  if (efe & 0x80000) {
+  int32_t error;
+  if (raw & 0x80000) {
     // frequency error is negative
-    efe |= (uint32_t) 0xFFF00000;
-    efe = ~efe + 1;
-    //error = 1.55f * (float) efe / (1600.0f / (float) this->bandwidthKhz) * -1.0f;
-    error = (-1.55f / 1600.0f) * (float) efe * (float) this->bandwidthKhz;         // mb:
+    raw |= (uint32_t) 0xFFF00000;
+    raw = ~raw + 1;
+    error = raw * this->bandwidthHz * (155.0f / -160000000.0f);
   } else {
-    //error = 1.55f * (float) efe / (1600.0f / (float) this->bandwidthKhz);
-    error = (1.55f / 1600.0f) * (float) efe * (float) this->bandwidthKhz;     // mb:
+    error = raw * this->bandwidthHz * (155.0f / 160000000.0f);
   }
 
   return(error);
@@ -842,86 +735,13 @@ int16_t SX126x::getLoRaRxHeaderInfo(uint8_t* cr, bool* hasCRC) {
   return(state);
 }
 
-RadioLibTime_t SX126x::calculateTimeOnAir(ModemType_t modem, DataRate_t dr, PacketConfig_t pc, size_t len) {
-  // everything is in microseconds to allow integer arithmetic
-  // some constants have .25, these are multiplied by 4, and have _x4 postfix to indicate that fact
-  switch (modem) {
-    case RADIOLIB_MODEM_LORA: {
-      uint32_t symbolLength_us = ((uint32_t)(1000 * 10) << dr.lora.spreadingFactor) / (dr.lora.bandwidth * 10) ;
-      uint8_t sfCoeff1_x4 = 17; // (4.25 * 4)
-      uint8_t sfCoeff2 = 8;
-      if(dr.lora.spreadingFactor == 5 || dr.lora.spreadingFactor == 6) {
-        sfCoeff1_x4 = 25; // 6.25 * 4
-        sfCoeff2 = 0;
-      }
-      uint8_t sfDivisor = 4*dr.lora.spreadingFactor;
-      if(pc.lora.ldrOptimize) {
-        sfDivisor = 4*(dr.lora.spreadingFactor - 2);
-      }
-      const int8_t bitsPerCrc = 16;
-      const int8_t N_symbol_header = pc.lora.implicitHeader ? 0 : 20;
-
-      // numerator of equation in section 6.1.4 of SX1268 datasheet v1.1 (might not actually be bitcount, but it has len * 8)
-      int16_t bitCount = (int16_t) 8 * len + pc.lora.crcEnabled * bitsPerCrc - 4 * dr.lora.spreadingFactor  + sfCoeff2 + N_symbol_header;
-      if(bitCount < 0) {
-        bitCount = 0;
-      }
-      // add (sfDivisor) - 1 to the numerator to give integer CEIL(...)
-      uint16_t nPreCodedSymbols = (bitCount + (sfDivisor - 1)) / (sfDivisor);
-
-      // preamble can be 65k, therefore nSymbol_x4 needs to be 32 bit
-      uint32_t nSymbol_x4 = (pc.lora.preambleLength + 8) * 4 + sfCoeff1_x4 + nPreCodedSymbols * dr.lora.codingRate * 4;
-
-      return((symbolLength_us * nSymbol_x4) / 4);
-    }
-    case RADIOLIB_MODEM_FSK: {
-       return((((float)(pc.fsk.crcLength * 8) + pc.fsk.syncWordLength + pc.fsk.preambleLength + (uint32_t)len * 8) / (dr.fsk.bitRate / 1000.0f)));
-    }
-    case RADIOLIB_MODEM_LRFHSS: {
-      // calculate the number of bits based on coding rate
-      uint16_t N_bits;
-      switch(dr.lrFhss.cr) {
-        case RADIOLIB_SX126X_LR_FHSS_CR_5_6:
-          N_bits = ((len * 6) + 4) / 5; // this is from the official LR11xx driver, but why the extra +4?
-          break;
-        case RADIOLIB_SX126X_LR_FHSS_CR_2_3:
-          N_bits = (len * 3) / 2;
-          break;
-        case RADIOLIB_SX126X_LR_FHSS_CR_1_2:
-          N_bits = len * 2;
-          break;
-        case RADIOLIB_SX126X_LR_FHSS_CR_1_3:
-          N_bits = len * 3;
-          break;
-        default:
-          return(RADIOLIB_ERR_INVALID_CODING_RATE);
-      }
-
-      // calculate number of bits when accounting for unaligned last block
-      uint16_t N_payBits = (N_bits / RADIOLIB_SX126X_LR_FHSS_FRAG_BITS) * RADIOLIB_SX126X_LR_FHSS_BLOCK_BITS;
-      uint16_t N_lastBlockBits = N_bits % RADIOLIB_SX126X_LR_FHSS_FRAG_BITS;
-      if(N_lastBlockBits) {
-        N_payBits += N_lastBlockBits + 2;
-      }
-
-      // add header bits
-      uint16_t N_totalBits = (RADIOLIB_SX126X_LR_FHSS_HEADER_BITS * pc.lrFhss.hdrCount) + N_payBits;
-      //return(((uint32_t)N_totalBits * 8 * 1000000UL) / 488.28215f);
-      return(((uint32_t)N_totalBits * 8 * 1000000UL) * (1.0f / 488.28215f));   // mb:
-    }
-    default:
-      return(RADIOLIB_ERR_WRONG_MODEM);
-  }
-
-  return(RADIOLIB_ERR_UNKNOWN);
-}
-
 RadioLibTime_t SX126x::getTimeOnAir(size_t len) {
   uint8_t type = getPacketType();
   ModemType_t modem = RADIOLIB_MODEM_LORA;
   DataRate_t dataRate = {};
   PacketConfig_t packetConfig = {};
 
+  size_t packetLen = len;
   if(type == RADIOLIB_SX126X_PACKET_TYPE_LORA) {
     uint8_t cr = this->codingRate;
     // We assume same calculation for short and long interleaving, so map CR values 0-4 and 5-7 to the same values
@@ -933,16 +753,17 @@ RadioLibTime_t SX126x::getTimeOnAir(size_t len) {
 
     dataRate.lora.codingRate = cr;
     dataRate.lora.spreadingFactor = this->spreadingFactor;
-    dataRate.lora.bandwidth = this->bandwidthKhz;
+    dataRate.lora.bandwidth = this->bandwidthHz;
 
     packetConfig.lora.preambleLength = this->preambleLengthLoRa;
     packetConfig.lora.crcEnabled = (bool)this->crcTypeLoRa;
     packetConfig.lora.implicitHeader = this->headerType == RADIOLIB_SX126X_LORA_HEADER_IMPLICIT;
     packetConfig.lora.ldrOptimize = (bool)this->ldrOptimize;
+  
   } else if(type == RADIOLIB_SX126X_PACKET_TYPE_GFSK) {
     modem = RADIOLIB_MODEM_FSK;
 
-    dataRate.fsk.bitRate = RADIOLIB_SX126X_CRYSTAL_FREQ * (32.0f * 1000.0f) / (float)this->bitRate;
+    dataRate.fsk.bitRate = (RADIOLIB_UNIT_MEGA(RADIOLIB_SX126X_CRYSTAL_FREQ) * 32UL) / this->bitRateRaw;
     dataRate.fsk.freqDev = (float)this->frequencyDev;
 
     uint8_t crcLen = 0;
@@ -955,7 +776,8 @@ RadioLibTime_t SX126x::getTimeOnAir(size_t len) {
     packetConfig.fsk.preambleLength = this->preambleLengthFSK;
     packetConfig.fsk.syncWordLength = this->syncWordLength;
     packetConfig.fsk.crcLength = crcLen;
-  } else if(type == RADIOLIB_SX126X_PACKET_TYPE_LR_FHSS) {
+  }
+   else if(type == RADIOLIB_SX126X_PACKET_TYPE_LR_FHSS) {
     modem = RADIOLIB_MODEM_LRFHSS;
 
     dataRate.lrFhss.bw = this->lrFhssBw;
@@ -963,12 +785,17 @@ RadioLibTime_t SX126x::getTimeOnAir(size_t len) {
     dataRate.lrFhss.narrowGrid = this->lrFhssGridNonFcc;
     
     packetConfig.lrFhss.hdrCount = this->lrFhssHdrCount;
+
+    if(this->packetType != RADIOLIB_SX126X_GFSK_PACKET_FIXED) {
+      packetLen++;
+    }
+  
   } else if(type == RADIOLIB_SX126X_PACKET_TYPE_BPSK) {
     // BPSK is so experimental it does not have a specific data rate structure
     // so just reuse FSK
     modem = RADIOLIB_MODEM_FSK;
 
-    dataRate.fsk.bitRate = RADIOLIB_SX126X_CRYSTAL_FREQ * 32.0f * 1000.0f / (float)this->bitRate;
+    dataRate.fsk.bitRate = (RADIOLIB_UNIT_MEGA(RADIOLIB_SX126X_CRYSTAL_FREQ) * 32UL) / this->bitRateRaw;
     dataRate.fsk.freqDev = 0;
 
     packetConfig.fsk.preambleLength = 0;
@@ -980,14 +807,13 @@ RadioLibTime_t SX126x::getTimeOnAir(size_t len) {
   
   }
 
-  return(calculateTimeOnAir(modem, dataRate, packetConfig, len));
+  return(calculateTimeOnAir(modem, dataRate, packetConfig, packetLen));
 }
 
 RadioLibTime_t SX126x::calculateRxTimeout(RadioLibTime_t timeoutUs) {
   // the timeout value is given in units of 15.625 microseconds
   // the calling function should provide some extra width, as this number of units is truncated to integer
-  //RadioLibTime_t timeout = timeoutUs / 15.625f;
-  RadioLibTime_t timeout = timeoutUs * (1.0f / 15.625f);    // mb:
+  RadioLibTime_t timeout = timeoutUs * (1.0f / 15.625f);
   return(timeout);
 }
 
@@ -1053,6 +879,35 @@ int16_t SX126x::getModem(ModemType_t* modem) {
   return(RADIOLIB_ERR_WRONG_MODEM);
 }
 
+int16_t SX126x::getMode(RadioModeType_t* mode) {
+  RADIOLIB_ASSERT_PTR(mode);
+
+  const uint8_t status = getStatus();
+  if(status == RADIOLIB_SX126X_STATUS_SPI_FAILED) {
+    return(RADIOLIB_ERR_SPI_CMD_FAILED);
+  }
+
+  // sleep is not among the modes this can report: the chip does not answer SPI while asleep
+  switch(status & 0b01110000) {
+    case(RADIOLIB_SX126X_STATUS_MODE_STDBY_RC):
+    case(RADIOLIB_SX126X_STATUS_MODE_STDBY_XOSC):
+      *mode = RADIOLIB_RADIO_MODE_STANDBY;
+      break;
+    case(RADIOLIB_SX126X_STATUS_MODE_RX):
+      *mode = RADIOLIB_RADIO_MODE_RX;
+      break;
+    case(RADIOLIB_SX126X_STATUS_MODE_TX):
+      *mode = RADIOLIB_RADIO_MODE_TX;
+      break;
+    default:
+      // frequency synthesis, or a value the datasheet leaves unassigned
+      *mode = RADIOLIB_RADIO_MODE_NONE;
+      break;
+  }
+
+  return(RADIOLIB_ERR_NONE);
+}
+
 int16_t SX126x::stageMode(RadioModeType_t mode, RadioModeConfig_t* cfg) {
   int16_t state;
 
@@ -1064,8 +919,39 @@ int16_t SX126x::stageMode(RadioModeType_t mode, RadioModeConfig_t* cfg) {
         this->implicitLen = cfg->receive.len;
       }
 
-      state = startReceiveCommon(cfg->receive.timeout, cfg->receive.irqFlags, cfg->receive.irqMask);
+      // ensure we are in standby
+      state = standby();
       RADIOLIB_ASSERT(state);
+
+      // set DIO mapping
+      if(cfg->receive.timeout != RADIOLIB_SX126X_RX_TIMEOUT_INF) {
+        cfg->receive.irqMask |= (1UL << RADIOLIB_IRQ_TIMEOUT);
+      }
+      state = setDioIrqParams(getIrqMapped(cfg->receive.irqFlags), getIrqMapped(cfg->receive.irqMask));
+      RADIOLIB_ASSERT(state);
+
+      // set buffer pointers
+      state = setBufferBaseAddress();
+      RADIOLIB_ASSERT(state);
+
+      // clear interrupt flags
+      state = clearIrqStatus();
+      RADIOLIB_ASSERT(state);
+
+      // restore original packet length
+      uint8_t modem = getPacketType();
+      if(modem == RADIOLIB_SX126X_PACKET_TYPE_LORA) {
+        state = setPacketParams(this->preambleLengthLoRa, this->crcTypeLoRa, this->implicitLen, this->headerType, this->invertIQEnabled);
+        RADIOLIB_ASSERT(state);
+
+        // set the LoRa symbol-number (sync) timeout
+        state = setLoRaSymbNumTimeout((cfg->receive.syncSymbols > 0xFF) ? 0xFF : (uint8_t)cfg->receive.syncSymbols);
+      } else if(modem == RADIOLIB_SX126X_PACKET_TYPE_GFSK) {
+        state = setPacketParamsFSK(this->preambleLengthFSK, this->preambleDetLength, this->crcTypeFSK, this->syncWordLength, RADIOLIB_SX126X_GFSK_ADDRESS_FILT_OFF, this->whitening,
+          this->packetType, (this->packetType == RADIOLIB_SX126X_GFSK_PACKET_FIXED) ? this->implicitLen : RADIOLIB_SX126X_MAX_PACKET_LENGTH);
+      } else {
+        return(RADIOLIB_ERR_UNKNOWN);
+      }
 
       // if max(uint32_t) is used, revert to RxContinuous
       if(cfg->receive.timeout == 0xFFFFFFFF) {
@@ -1098,7 +984,7 @@ int16_t SX126x::stageMode(RadioModeType_t mode, RadioModeConfig_t* cfg) {
       } else if(modem == RADIOLIB_SX126X_PACKET_TYPE_BPSK) {
         uint16_t rampUp = RADIOLIB_SX126X_BPSK_RAMP_UP_TIME_600_BPS;
         uint16_t rampDown = RADIOLIB_SX126X_BPSK_RAMP_DOWN_TIME_600_BPS;
-        if(this->bitRate == 100) {
+        if(this->bitRateRaw == RADIOLIB_SX126X_BIT_RATE_RAW(100)) {
           rampUp = RADIOLIB_SX126X_BPSK_RAMP_UP_TIME_100_BPS;
           rampDown = RADIOLIB_SX126X_BPSK_RAMP_DOWN_TIME_100_BPS;
         }
@@ -1122,11 +1008,17 @@ int16_t SX126x::stageMode(RadioModeType_t mode, RadioModeConfig_t* cfg) {
       state = setBufferBaseAddress();
       RADIOLIB_ASSERT(state);
 
-      // write packet to buffer
+      // write packet to buffer - unless the caller already did that with writeTxBuffer,
+      // which it signals by leaving the payload pointer empty
       if(modem != RADIOLIB_SX126X_PACKET_TYPE_LR_FHSS) {
-        state = writeBuffer(cfg->transmit.data, cfg->transmit.len);
+        state = (cfg->transmit.data != NULL) ? writeBuffer(cfg->transmit.data, cfg->transmit.len) : RADIOLIB_ERR_NONE;
       
       } else {
+        // an LR-FHSS frame is built from the payload in this step, so it cannot be written ahead
+        if(cfg->transmit.data == NULL) {
+          return(RADIOLIB_ERR_UNSUPPORTED);
+        }
+
         // first, reset the LR-FHSS state machine
         state = resetLRFHSS();
         RADIOLIB_ASSERT(state);
@@ -1183,6 +1075,26 @@ int16_t SX126x::stageMode(RadioModeType_t mode, RadioModeConfig_t* cfg) {
 
   this->stagedMode = mode;
   return(state);
+}
+
+int16_t SX126x::writeTxBuffer(const uint8_t* data, size_t len) {
+  if(data == NULL) {
+    return(RADIOLIB_ERR_NULL_POINTER);
+  }
+  if(len > RADIOLIB_SX126X_MAX_PACKET_LENGTH) {
+    return(RADIOLIB_ERR_PACKET_TOO_LONG);
+  }
+
+  // set buffer pointers
+  int16_t state = setBufferBaseAddress();
+  RADIOLIB_ASSERT(state);
+
+  return(writeBuffer(data, (uint8_t)len));
+}
+
+int16_t SX126x::clearTxBuffer() {
+  // the data buffer is overwritten by the next write, so there is nothing to discard
+  return(RADIOLIB_ERR_NONE);
 }
 
 int16_t SX126x::launchMode() {
@@ -1310,24 +1222,23 @@ int16_t SX126x::spectralScanGetResult(uint16_t* results) {
   return(RADIOLIB_ERR_NONE);
 }
 
-int16_t SX126x::calibrateImage(float freq) {
+int16_t SX126x::calibrateImage(uint32_t freq) {
   uint8_t data[2] = { 0, 0 };
 
   // try to match the frequency ranges
-  int freqBand = (int)freq;
-  if((freqBand >= 902) && (freqBand <= 928)) {
+  if((freq >= RADIOLIB_UNIT_MEGA(902)) && (freq <= RADIOLIB_UNIT_MEGA(928))) {
     data[0] = RADIOLIB_SX126X_CAL_IMG_902_MHZ_1;
     data[1] = RADIOLIB_SX126X_CAL_IMG_902_MHZ_2;
-  } else if((freqBand >= 863) && (freqBand <= 870)) {
+  } else if((freq >= RADIOLIB_UNIT_MEGA(863)) && (freq <= RADIOLIB_UNIT_MEGA(870))) {
     data[0] = RADIOLIB_SX126X_CAL_IMG_863_MHZ_1;
     data[1] = RADIOLIB_SX126X_CAL_IMG_863_MHZ_2;
-  } else if((freqBand >= 779) && (freqBand <= 787)) {
+  } else if((freq >= RADIOLIB_UNIT_MEGA(779)) && (freq <= RADIOLIB_UNIT_MEGA(787))) {
     data[0] = RADIOLIB_SX126X_CAL_IMG_779_MHZ_1;
     data[1] = RADIOLIB_SX126X_CAL_IMG_779_MHZ_2;
-  } else if((freqBand >= 470) && (freqBand <= 510)) {
+  } else if((freq >= RADIOLIB_UNIT_MEGA(470)) && (freq <= RADIOLIB_UNIT_MEGA(510))) {
     data[0] = RADIOLIB_SX126X_CAL_IMG_470_MHZ_1;
     data[1] = RADIOLIB_SX126X_CAL_IMG_470_MHZ_2;
-  } else if((freqBand >= 430) && (freqBand <= 440)) {
+  } else if((freq >= RADIOLIB_UNIT_MEGA(430)) && (freq <= RADIOLIB_UNIT_MEGA(440))) {
     data[0] = RADIOLIB_SX126X_CAL_IMG_430_MHZ_1;
     data[1] = RADIOLIB_SX126X_CAL_IMG_430_MHZ_2;
   }
@@ -1340,17 +1251,19 @@ int16_t SX126x::calibrateImage(float freq) {
   } else {
     // if nothing matched, try custom calibration - the may or may not work
     RADIOLIB_DEBUG_BASIC_PRINTLN("Failed to match predefined frequency range, trying custom");
-    state = SX126x::calibrateImageRejection(freq - 4.0f, freq + 4.0f);
+    state = SX126x::calibrateImageRejection(freq - RADIOLIB_UNIT_MEGA(4), freq + RADIOLIB_UNIT_MEGA(4));
   
   }
   
   return(state);
 }
 
-int16_t SX126x::calibrateImageRejection(float freqMin, float freqMax) {
+int16_t SX126x::calibrateImageRejection(uint32_t freqMin, uint32_t freqMax) {
   // calculate the calibration coefficients and calibrate image
-  //uint8_t data[] = { (uint8_t)floor((freqMin - 1.0f) / 4.0f), (uint8_t)ceil((freqMax + 1.0f) / 4.0f) };
-  uint8_t data[] = { (uint8_t)floor((freqMin - 1.0f) * 0.25f), (uint8_t)ceil((freqMax + 1.0f) * 0.25f) };  // mb:
+  uint8_t data[] = { 
+    (uint8_t)((freqMin - RADIOLIB_UNIT_MEGA(1)) / RADIOLIB_UNIT_MEGA(4)), 
+    (uint8_t)((freqMax + RADIOLIB_UNIT_MEGA(1)) / RADIOLIB_UNIT_MEGA(4)),
+  };
   data[0] = (data[0] % 2) ? data[0] : data[0] - 1;
   data[1] = (data[1] % 2) ? data[1] : data[1] + 1;
   return(this->calibrateImage(data));
@@ -1366,7 +1279,7 @@ int16_t SX126x::fixSensitivity() {
   RADIOLIB_ASSERT(state);
 
   // fix the value for LoRa with 500 kHz bandwidth
-  if((getPacketType() == RADIOLIB_SX126X_PACKET_TYPE_LORA) && (fabsf(this->bandwidthKhz - 500.0f) <= 0.001f)) {
+  if((getPacketType() == RADIOLIB_SX126X_PACKET_TYPE_LORA) && (this->bandwidthHz == RADIOLIB_UNIT_KILO(500))) {
     sensitivityConfig &= 0xFB;
   } else {
     sensitivityConfig |= 0x04;
@@ -1384,11 +1297,7 @@ int16_t SX126x::fixPaClamping(bool enable) {
   RADIOLIB_ASSERT(state);
 
   // apply or undo workaround
-  if (enable)
-    clampConfig |= 0x1E;
-  else
-    clampConfig = (clampConfig & ~0x1E) | 0x08;
-
+  clampConfig = enable ? (clampConfig | 0x1E) : ((clampConfig & ~0x1E) | 0x08);
   return(writeRegister(RADIOLIB_SX126X_REG_TX_CLAMP_CONFIG, &clampConfig, 1));
 }
 
@@ -1396,7 +1305,7 @@ int16_t SX126x::fixImplicitTimeout() {
   // fixes timeout in implicit header mode
   // see SX1262/SX1268 datasheet, chapter 15 Known Limitations, section 15.3 for details
 
-  //check if we're in implicit LoRa mode
+  // check if we're in implicit LoRa mode
   if(!((this->headerType == RADIOLIB_SX126X_LORA_HEADER_IMPLICIT) && (getPacketType() == RADIOLIB_SX126X_PACKET_TYPE_LORA))) {
     // not in the correct mode, nothing to do here
     return(RADIOLIB_ERR_NONE);
@@ -1450,11 +1359,11 @@ int16_t SX126x::fixGFSK() {
 
   // next, decide what to change based on modulation properties
   int16_t state = RADIOLIB_ERR_UNKNOWN;
-  if(this->bitRate == 1200) {
+  if(this->bitRateRaw == RADIOLIB_SX126X_BIT_RATE_RAW(1200)) {
     // workaround for 1.2 kbps
     state = this->mod->SPIsetRegValue(RADIOLIB_SX126X_REG_GFSK_FIX_3, 0x00, 4, 4);
 
-  } else if(this->bitRate == 600)  {
+  } else if(this->bitRateRaw == RADIOLIB_SX126X_BIT_RATE_RAW(600))  {
     // workaround for 0.6 kbps
     state = this->mod->SPIsetRegValue(RADIOLIB_SX126X_REG_GFSK_FIX_1, 0x18, 4, 3);
     RADIOLIB_ASSERT(state);
@@ -1483,47 +1392,40 @@ Module* SX126x::getMod() {
   return(this->mod);
 }
 
-int16_t SX126x::modSetup(float tcxoVoltage, bool useRegulatorLDO, uint8_t modem, bool fast) {
+int16_t SX126x::modSetup(uint8_t modem) {
+  // set module properties
+  int16_t state = this->mod->init();
+  RADIOLIB_ASSERT(state);
+  this->mod->hal->pinMode(this->mod->getIrq(), this->mod->hal->GpioModeInput);
+  this->mod->hal->pinMode(this->mod->getGpio(), this->mod->hal->GpioModeInput);
+  this->mod->spiConfig.widths[RADIOLIB_MODULE_SPI_WIDTH_ADDR] = Module::BITS_16;
+  this->mod->spiConfig.widths[RADIOLIB_MODULE_SPI_WIDTH_CMD] = Module::BITS_8;
+  this->mod->spiConfig.widths[RADIOLIB_MODULE_SPI_WIDTH_STATUS] = Module::BITS_8;
+  this->mod->spiConfig.statusPos = 1;
+  this->mod->spiConfig.cmds[RADIOLIB_MODULE_SPI_COMMAND_READ] = RADIOLIB_SX126X_CMD_READ_REGISTER;
+  this->mod->spiConfig.cmds[RADIOLIB_MODULE_SPI_COMMAND_WRITE] = RADIOLIB_SX126X_CMD_WRITE_REGISTER;
+  this->mod->spiConfig.cmds[RADIOLIB_MODULE_SPI_COMMAND_NOP] = RADIOLIB_SX126X_CMD_NOP;
+  this->mod->spiConfig.cmds[RADIOLIB_MODULE_SPI_COMMAND_STATUS] = RADIOLIB_SX126X_CMD_GET_STATUS;
+  this->mod->spiConfig.stream = true;
+  this->mod->spiConfig.parseStatusCb = SPIparseStatus;
 
-  int16_t state = RADIOLIB_ERR_NONE;
+  // find the SX126x chip - this will also reset the module and verify the module
+  if(!SX126x::findChip(this->chipType)) {
+    RADIOLIB_DEBUG_BASIC_PRINTLN("No SX126x found!");
+    state = this->mod->term();
+    RADIOLIB_ASSERT(state);
+    return(RADIOLIB_ERR_CHIP_NOT_FOUND);
+  }
+  RADIOLIB_DEBUG_BASIC_PRINTLN("M\tSX126x");
 
-  // mb: skip module init() if "fast"
-  if (! fast) {
-
-    // set module properties
-    this->mod->init();
-    this->mod->hal->pinMode(this->mod->getIrq(), this->mod->hal->GpioModeInput);
-    this->mod->hal->pinMode(this->mod->getGpio(), this->mod->hal->GpioModeInput);
-
-    this->mod->spiConfig.widths[RADIOLIB_MODULE_SPI_WIDTH_ADDR] = Module::BITS_16;
-    this->mod->spiConfig.widths[RADIOLIB_MODULE_SPI_WIDTH_CMD] = Module::BITS_8;
-    this->mod->spiConfig.statusPos = 1;
-    this->mod->spiConfig.cmds[RADIOLIB_MODULE_SPI_COMMAND_READ] = RADIOLIB_SX126X_CMD_READ_REGISTER;
-    this->mod->spiConfig.cmds[RADIOLIB_MODULE_SPI_COMMAND_WRITE] = RADIOLIB_SX126X_CMD_WRITE_REGISTER;
-    this->mod->spiConfig.cmds[RADIOLIB_MODULE_SPI_COMMAND_NOP] = RADIOLIB_SX126X_CMD_NOP;
-    this->mod->spiConfig.cmds[RADIOLIB_MODULE_SPI_COMMAND_STATUS] = RADIOLIB_SX126X_CMD_GET_STATUS;
-    this->mod->spiConfig.stream = true;
-    this->mod->spiConfig.parseStatusCb = SPIparseStatus;
-
-    // find the SX126x chip - this will also reset the module and verify the module
-    if(!SX126x::findChip(this->chipType)) {
-      RADIOLIB_DEBUG_BASIC_PRINTLN("No SX126x found!");
-      this->mod->term();
-      return(RADIOLIB_ERR_CHIP_NOT_FOUND);
-    }
-    RADIOLIB_DEBUG_BASIC_PRINTLN("M\tSX126x");
-
-    // set TCXO control, if requested
-    if(!this->XTAL && tcxoVoltage > 0.0f) {
-      state = setTCXO(tcxoVoltage);
-      RADIOLIB_ASSERT(state);
-    }
-
-  }  // end of if (! fast)
+  // set TCXO control, if requested
+  if(this->tcxoVoltage != RadioLibTCXOVoltage_t::VoltageNone) {
+    state = setTCXO(this->tcxoVoltage);
+    RADIOLIB_ASSERT(state);
+  }
 
   // configure settings not accessible by API
-  // mb: added "fast" option to skip calibration on repeat calls
-  state = config(modem, fast);
+  state = config(modem);
 
   // if something failed, check the device errors
   if(state != RADIOLIB_ERR_NONE) {
@@ -1536,10 +1438,10 @@ int16_t SX126x::modSetup(float tcxoVoltage, bool useRegulatorLDO, uint8_t modem,
     if((state == RADIOLIB_ERR_SPI_CMD_FAILED) && (errors & RADIOLIB_SX126X_XOSC_START_ERR)) {
       // typically users with XTAL devices will try to call the default begin method
       // disable TCXO and try to run config again
-      this->XTAL = false;
+      this->tcxoVoltage = RadioLibTCXOVoltage_t::VoltageNone;
       RADIOLIB_DEBUG_BASIC_PRINTLN("Bad oscillator selected, trying XTAL");
 
-      state = setTCXO(0);
+      state = setTCXO(RadioLibTCXOVoltage_t::VoltageNone);
       RADIOLIB_ASSERT(state);
 
       state = config(modem);
@@ -1547,7 +1449,7 @@ int16_t SX126x::modSetup(float tcxoVoltage, bool useRegulatorLDO, uint8_t modem,
   }
   RADIOLIB_ASSERT(state);
 
-  if (useRegulatorLDO) {
+  if(this->useRegulatorLDO) {
     state = setRegulatorLDO();
   } else {
     state = setRegulatorDCDC();
@@ -1573,7 +1475,9 @@ bool SX126x::findChip(const char* verStr) {
   bool flagFound = false;
   while((i < 10) && !flagFound) {
     // reset the module
-    reset(true);
+    if(this->resetOnStartup) {
+      reset(true);
+    }
 
     // read the version string
     char version[16] = { 0 };

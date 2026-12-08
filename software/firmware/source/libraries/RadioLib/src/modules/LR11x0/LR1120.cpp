@@ -5,72 +5,77 @@
 
 LR1120::LR1120(Module* mod) : LR11x0(mod) {
   chipType = RADIOLIB_LR11X0_DEVICE_LR1120;
+  this->updatePowerLimits(false);
 }
 
-int16_t LR1120::begin(float freq, float bw, uint8_t sf, uint8_t cr, uint8_t syncWord, int8_t power, uint16_t preambleLength, float tcxoVoltage) {
+int16_t LR1120::begin(const ConfigLoRa_t& cfg) {
   // execute common part
-  int16_t state = LR11x0::begin(bw, sf, cr, syncWord, preambleLength, tcxoVoltage, freq > 1000.0f);
+  int16_t state = LR11x0::begin(cfg.bandwidth, cfg.spreadingFactor, cfg.codingRate, cfg.syncWord, cfg.preambleLength, (cfg.frequency > RADIOLIB_LR11X0_LF_CUTOFF_FREQ));
   RADIOLIB_ASSERT(state);
 
   // configure publicly accessible settings
-  state = setFrequency(freq);
+  state = setFrequency(cfg.frequency);
   RADIOLIB_ASSERT(state);
 
-  state = setOutputPower(power);
+  state = setOutputPower(cfg.power);
   return(state);
 }
 
-int16_t LR1120::beginGFSK(float freq, float br, float freqDev, float rxBw, int8_t power, uint16_t preambleLength, float tcxoVoltage) {
+int16_t LR1120::beginGFSK(const ConfigFSK_t& cfg) {
   // execute common part
-  int16_t state = LR11x0::beginGFSK(br, freqDev, rxBw, preambleLength, tcxoVoltage);
+  int16_t state = LR11x0::beginGFSK(cfg.bitRate, cfg.frequencyDeviation, cfg.receiverBandwidth, cfg.preambleLength);
   RADIOLIB_ASSERT(state);
 
   // configure publicly accessible settings
-  state = setFrequency(freq);
+  state = setFrequency(cfg.frequency);
   RADIOLIB_ASSERT(state);
 
-  state = setOutputPower(power);
+  state = setOutputPower(cfg.power);
   return(state);
 }
 
-int16_t LR1120::beginLRFHSS(float freq, uint8_t bw, uint8_t cr, bool narrowGrid, int8_t power, float tcxoVoltage) {
+int16_t LR1120::beginLRFHSS(const ConfigLRFHSS_t& cfg) {
   // execute common part
-  int16_t state = LR11x0::beginLRFHSS(bw, cr, narrowGrid, tcxoVoltage);
+  int16_t state = LR11x0::beginLRFHSS(cfg.bandwidth, cfg.bandwidth, cfg.narrowGrid);
   RADIOLIB_ASSERT(state);
 
   // configure publicly accessible settings
-  state = setFrequency(freq);
+  state = setFrequency(cfg.frequency);
   RADIOLIB_ASSERT(state);
 
-  state = setOutputPower(power);
+  state = setOutputPower(cfg.power);
   return(state);
 }
 
-int16_t LR1120::setFrequency(float freq) {
+int16_t LR1120::setFrequency(uint32_t freq) {
   return(this->setFrequency(freq, false));
 }
 
-int16_t LR1120::setFrequency(float freq, bool skipCalibration, float band) {
+int16_t LR1120::setFrequency(uint32_t freq, bool skipCalibration, uint32_t band) {
   #if RADIOLIB_CHECK_PARAMS
-  if(!(((freq >= 150.0f) && (freq <= 960.0f)) ||
-    ((freq >= 1900.0f) && (freq <= 2200.0f)) ||
-    ((freq >= 2400.0f) && (freq <= 2500.0f)))) {
+  if(!(((freq >= RADIOLIB_UNIT_MEGA(150)) && (freq <= RADIOLIB_UNIT_MEGA(960))) ||
+    ((freq >= RADIOLIB_UNIT_MEGA(1900)) && (freq <= RADIOLIB_UNIT_MEGA(2200))) ||
+    ((freq >= RADIOLIB_UNIT_MEGA(2400)) && (freq <= RADIOLIB_UNIT_MEGA(2500))))) {
       return(RADIOLIB_ERR_INVALID_FREQUENCY);
   }
   #endif
 
   // check if we need to recalibrate image
   int16_t state;
-  if(!skipCalibration && (fabsf(freq - this->freqMHz) >= RADIOLIB_LR11X0_CAL_IMG_FREQ_TRIG_MHZ)) {
+  if(!skipCalibration && (RADIOLIB_ABS_UNSIGNED(freq, this->freqHz) >= RADIOLIB_UNIT_MEGA(RADIOLIB_LR11X0_CAL_IMG_FREQ_TRIG_MHZ))) {
     state = LR11x0::calibrateImageRejection(freq - band, freq + band);
     RADIOLIB_ASSERT(state);
   }
 
   // set frequency
-  state = LR11x0::setRfFrequency((uint32_t)(freq*1000000.0f));
+  state = LR11x0::setRfFrequency(freq);
   RADIOLIB_ASSERT(state);
-  this->freqMHz = freq;
-  this->highFreq = (freq > 1000.0f);
+
+  this->freqHz = freq;
+  this->highFreq = (freq > RADIOLIB_LR11X0_LF_CUTOFF_FREQ);
+  
+  // power limits depend on the frequency band
+  this->updatePowerLimits(this->highFreq);
 
   // apply workaround for GFSK
   return(workaroundGFSK());
@@ -81,72 +86,62 @@ int16_t LR1120::setOutputPower(int8_t power) {
 }
 
 int16_t LR1120::setOutputPower(int8_t power, bool forceHighPower, uint32_t rampTimeUs) {
-  // check if power value is configurable
-  int16_t state = this->checkOutputPower(power, NULL, forceHighPower);
+  // apply offset for external PA
+  int8_t pwr = power;
+  int16_t state = this->applyOutputPowerOffset(this->highFreq ? RADIOLIB_LR112X_HF_POUT_MIN : RADIOLIB_LR112X_LP_POUT_MIN, &power, &pwr);
   RADIOLIB_ASSERT(state);
 
-  // determine whether to use HP or LP PA and check range accordingly
+  // determine whether to use HP or LP PA
+  bool useHp = forceHighPower || (pwr > RADIOLIB_LR112X_LP_POUT_MAX);
   uint8_t paSel = 0;
   uint8_t paSupply = 0;
+  this->txMode = LR11x0::MODE_TX;
   if(this->highFreq) {
     paSel = 2;
-  } else if(forceHighPower || (power > 14)) {
+    this->txMode = LR11x0::MODE_TX_HF;
+  } else if(useHp) {
     paSel = 1;
     paSupply = 1;
+    this->txMode = LR11x0::MODE_TX_HP;
   }
   
-  // TODO how and when to configure OCP?
+  //! \TODO: [LR1120] how and when to configure OCP?
 
   // update PA config and set output power - always use VBAT for high-power PA
   // the value returned by LRxxxx class is offset by 3 for LR11x0
-  state = LR11x0::setOutputPower(power, paSel, paSupply, 0x04, 0x07, roundRampTime(rampTimeUs) - 0x03);
+  state = LR11x0::setOutputPower(pwr, paSel, paSupply, 0x04, 0x07, roundRampTime(rampTimeUs) - 0x03);
   return(state);
-}
-
-int16_t LR1120::checkOutputPower(int8_t power, int8_t* clipped) {
-  return(checkOutputPower(power, clipped, false));
-}
-
-int16_t LR1120::checkOutputPower(int8_t power, int8_t* clipped, bool forceHighPower) {
-  if(this->highFreq) {
-    if(clipped) {
-      *clipped = RADIOLIB_MAX(-18, RADIOLIB_MIN(13, power));
-    }
-    RADIOLIB_CHECK_RANGE(power, -18, 13, RADIOLIB_ERR_INVALID_OUTPUT_POWER);
-    return(RADIOLIB_ERR_NONE);
-  }
-
-  if(forceHighPower || (power > 14)) {
-    if(clipped) {
-      *clipped = RADIOLIB_MAX(-9, RADIOLIB_MIN(22, power));
-    }
-    RADIOLIB_CHECK_RANGE(power, -9, 22, RADIOLIB_ERR_INVALID_OUTPUT_POWER);
-  
-  } else {
-    if(clipped) {
-      *clipped = RADIOLIB_MAX(-17, RADIOLIB_MIN(14, power));
-    }
-    RADIOLIB_CHECK_RANGE(power, -17, 14, RADIOLIB_ERR_INVALID_OUTPUT_POWER);
-  
-  }
-  return(RADIOLIB_ERR_NONE);
 }
 
 int16_t LR1120::setModem(ModemType_t modem) {
   switch(modem) {
     case(ModemType_t::RADIOLIB_MODEM_LORA): {
-      return(this->begin());
+      ConfigLoRa_t cfg;
+      return(this->begin(cfg));
     } break;
     case(ModemType_t::RADIOLIB_MODEM_FSK): {
-      return(this->beginGFSK());
+      ConfigFSK_t cfg;
+      return(this->beginGFSK(cfg));
     } break;
     case(ModemType_t::RADIOLIB_MODEM_LRFHSS): {
-      return(this->beginLRFHSS());
+      ConfigLRFHSS_t cfg;
+      return(this->beginLRFHSS(cfg));
     } break;
     default:
       return(RADIOLIB_ERR_WRONG_MODEM);
   }
   return(RADIOLIB_ERR_WRONG_MODEM);
+}
+
+void LR1120::updatePowerLimits(bool highFreq) {
+  if(highFreq) {
+    this->powerMin = RADIOLIB_LR112X_HF_POUT_MIN;
+    this->powerMax = RADIOLIB_LR112X_HF_POUT_MAX;
+  } else {
+    this->powerMin = RADIOLIB_LR112X_LP_POUT_MIN;
+    this->powerMax = RADIOLIB_LR112X_HP_POUT_MAX;
+  }
+  this->paSteps = this->powerMax - this->powerMin + 1;
 }
 
 #endif

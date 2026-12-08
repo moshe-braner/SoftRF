@@ -1,11 +1,10 @@
 # RadioLib ![Build Status](https://github.com/jgromes/RadioLib/workflows/CI/badge.svg) [![PlatformIO Registry](https://badges.registry.platformio.org/packages/jgromes/library/RadioLib.svg)](https://registry.platformio.org/libraries/jgromes/RadioLib) [![Component Registry](https://components.espressif.com/components/jgromes/radiolib/badge.svg)](https://components.espressif.com/components/jgromes/radiolib)
 
-
 ### _One radio library to rule them all!_
 
 ## About this modified partial copy of RadioLib
 
-Only the basic code for interfacing with the radio modules is included here.  The examples, protocols, and firmware binaries are omitted.  This version created and maintained by Moshe Braner.  Some small modifications were made to fit the intended use within SoftRF.  Where changes were made, "MB:" appears in a comment.  The full original RadioLib is at [https://github.com/jgromes/RadioLib](https://github.com/jgromes/RadioLib).
+Only the basic code for interfacing with the radio modules is included here.  The examples, protocols, and firmware binaries are omitted.  This version created and maintained by Moshe Braner.  Some small modifications were made to fit the intended use within SoftRF.  Where changes were made, "MB:" (or "mb:") appears in a comment.  The full RadioLib is at [https://github.com/jgromes/RadioLib](https://github.com/jgromes/RadioLib).
 
 ## Universal wireless communication library for embedded devices
 
@@ -49,6 +48,8 @@ SX127x, RFM9x, SX126x, RF69, SX1231, CC1101, nRF24L01, RFM2x, Si443x, LR11x0, LR
 SX127x, RFM9x, SX126x, RF69, SX1231, CC1101, nRF24L01, RFM2x, Si443x, LR11x0, LR2021 and SX128x
 * [__SSTV__](https://www.sigidwiki.com/wiki/SSTV) using 2-FSK or AFSK for modules:  
 SX127x, RFM9x, SX126x, RF69, SX1231, CC1101, RFM2x and Si443x
+* [__SSDV__](https://ukhas.org.uk/doku.php?id=guides:ssdv) using LoRa or FSK for modules:  
+SX126x, LR11x0, LR2021, SX128x, SX127x (LoRa only) and RFM9x (LoRa only)
 * [__Hellschreiber__](https://www.sigidwiki.com/wiki/Hellschreiber) using 2-FSK or AFSK for modules:  
 SX127x, RFM9x, SX126x, RF69, SX1231, CC1101, nRF24L01, RFM2x, Si443x, LR11x0, LR2021 and SX128x
 * [__APRS__](https://www.sigidwiki.com/wiki/APRS) using AFSK for modules:  

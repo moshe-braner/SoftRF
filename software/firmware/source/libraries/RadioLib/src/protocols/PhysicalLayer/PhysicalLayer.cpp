@@ -136,6 +136,7 @@ int16_t PhysicalLayer::startReceive(uint32_t timeout, RadioLibIrqFlags_t irqFlag
   RadioModeConfig_t cfg = {
     .receive = {
       .timeout = timeout,
+      .syncSymbols = 0,
       .irqFlags = irqFlags,
       .irqMask = irqMask,
       .len = len,
@@ -172,7 +173,16 @@ int16_t PhysicalLayer::startTransmit(const uint8_t* data, size_t len, uint8_t ad
 }
 
 int16_t PhysicalLayer::finishTransmit() {
-  return(RADIOLIB_ERR_UNSUPPORTED);
+  // clear all interrupt flags
+  int16_t state = clearIrqFlags(0xFFFFFFFFUL);
+  RADIOLIB_ASSERT(state);
+
+  // clear the Tx buffer
+  state = clearTxBuffer();
+  RADIOLIB_ASSERT(state);
+
+  // set mode to standby to disable transmitter/RF switch
+  return(standby());
 }
 
 int16_t PhysicalLayer::finishReceive() {
@@ -237,18 +247,43 @@ int16_t PhysicalLayer::receiveDirect() {
   return(RADIOLIB_ERR_UNSUPPORTED);
 }
 
-int16_t PhysicalLayer::setFrequency(float freq) {
+int16_t PhysicalLayer::setFrequency(uint32_t freq) {
   (void)freq;
   return(RADIOLIB_ERR_UNSUPPORTED);
 }
 
-int16_t PhysicalLayer::setBitRate(float br) {
+int16_t PhysicalLayer::setBitRate(uint32_t br) {
   (void)br;
   return(RADIOLIB_ERR_UNSUPPORTED);
 }
 
-int16_t PhysicalLayer::setFrequencyDeviation(float freqDev) {
+int16_t PhysicalLayer::setFrequencyDeviation(uint32_t freqDev) {
   (void)freqDev;
+  return(RADIOLIB_ERR_UNSUPPORTED);
+}
+
+int16_t PhysicalLayer::setSpreadingFactor(uint8_t sf) {
+  (void)sf;
+  return(RADIOLIB_ERR_UNSUPPORTED);
+}
+
+int16_t PhysicalLayer::setBandwidth(uint32_t bw) {
+  (void)bw;
+  return(RADIOLIB_ERR_UNSUPPORTED);
+}
+
+int16_t PhysicalLayer::setCodingRate(uint8_t cr, bool longInterleave) {
+  (void)cr;
+  (void)longInterleave;
+  return(RADIOLIB_ERR_UNSUPPORTED);
+}
+
+int16_t PhysicalLayer::setLrFhssConfig(uint8_t bw, uint8_t cr, bool narrowGrid, uint8_t hdrCount, uint16_t hopSeed) {
+  (void)bw;
+  (void)cr;
+  (void)narrowGrid;
+  (void)hdrCount;
+  (void)hopSeed;
   return(RADIOLIB_ERR_UNSUPPORTED);
 }
 
@@ -272,27 +307,63 @@ int16_t PhysicalLayer::setOutputPower(int8_t power) {
   return(RADIOLIB_ERR_UNSUPPORTED);
 }
 
-int16_t PhysicalLayer::checkOutputPower(int8_t power, int8_t* clipped) {
-  (void)power;
-  (void)clipped;
-  return(RADIOLIB_ERR_UNSUPPORTED);
-}
-
 int16_t PhysicalLayer::setSyncWord(uint8_t* sync, size_t len) {
   (void)sync;
   (void)len;
   return(RADIOLIB_ERR_UNSUPPORTED);
 }
 
-int16_t PhysicalLayer::setPreambleLength(size_t len) {
+int16_t PhysicalLayer::setPreambleLength(size_t len, size_t detLen) {
   (void)len;
+  (void)detLen;
   return(RADIOLIB_ERR_UNSUPPORTED);
 }
 
 int16_t PhysicalLayer::setDataRate(DataRate_t dr, ModemType_t modem) {
-  (void)dr;
-  (void)modem;
-  return(RADIOLIB_ERR_UNSUPPORTED);
+  // get the current modem
+  ModemType_t currentModem;
+  int16_t state = this->getModem(&currentModem);
+  RADIOLIB_ASSERT(state);
+
+  // switch over if the requested modem is different
+  if(modem != RADIOLIB_MODEM_NONE && modem != currentModem) {
+    state = this->standby();
+    RADIOLIB_ASSERT(state);
+    state = this->setModem(modem);
+    RADIOLIB_ASSERT(state);
+  }
+  
+  if(modem == RADIOLIB_MODEM_NONE) {
+    modem = currentModem;
+  }
+
+  // select interpretation based on modem
+  if(modem == RADIOLIB_MODEM_FSK) {
+    // set the bit rate
+    state = this->setBitRate(dr.fsk.bitRate);
+    RADIOLIB_ASSERT(state);
+
+    // set the frequency deviation
+    state = this->setFrequencyDeviation(dr.fsk.freqDev);
+
+  } else if(modem == RADIOLIB_MODEM_LORA) {
+    // set the spreading factor
+    state = this->setSpreadingFactor(dr.lora.spreadingFactor);
+    RADIOLIB_ASSERT(state);
+
+    // set the bandwidth
+    state = this->setBandwidth(dr.lora.bandwidth);
+    RADIOLIB_ASSERT(state);
+
+    // set the coding rate
+    state = this->setCodingRate(dr.lora.codingRate);
+  
+  } else if(modem == RADIOLIB_MODEM_LRFHSS) {
+    // set the basic config
+    state = this->setLrFhssConfig(dr.lrFhss.bw, dr.lrFhss.cr, dr.lrFhss.narrowGrid);
+  }
+
+  return(state);
 }
 
 int16_t PhysicalLayer::checkDataRate(DataRate_t dr, ModemType_t modem) {
@@ -303,7 +374,11 @@ int16_t PhysicalLayer::checkDataRate(DataRate_t dr, ModemType_t modem) {
 
 size_t PhysicalLayer::getPacketLength(bool update) {
   (void)update;
-  return(0);
+  // technically this should be returning some unsigned value, not a negative status code
+  // however, 0 could be misinterpreted in this case
+  // the value of RADIOLIB_ERR_UNSUPPORTED (-25) when converted to 32-bit unsigned int is 4294967271
+  // that is conmfortably out of range for any possible packet length
+  return((size_t)RADIOLIB_ERR_UNSUPPORTED);
 }
 
 float PhysicalLayer::getRSSI() {
@@ -314,11 +389,82 @@ float PhysicalLayer::getSNR() {
   return(RADIOLIB_ERR_UNSUPPORTED);
 }
 
+float PhysicalLayer::getNumSymbols(DataRate_t dr, PacketConfig_t pc, size_t len) {
+  uint8_t sfCoeff1_x4 = 17; // (4.25 * 4)
+  uint8_t sfCoeff2 = 8;
+  if(dr.lora.spreadingFactor == 5 || dr.lora.spreadingFactor == 6) {
+    sfCoeff1_x4 = 25; // 6.25 * 4
+    sfCoeff2 = 0;
+  }
+  uint8_t sfDivisor = 4*dr.lora.spreadingFactor;
+  if(pc.lora.ldrOptimize) {
+    sfDivisor = 4*(dr.lora.spreadingFactor - 2);
+  }
+  const int8_t bitsPerCrc = 16;
+  const int8_t N_symbol_header = pc.lora.implicitHeader ? 0 : 20;
+
+  // numerator of equation in section 6.1.4 of SX1268 datasheet v1.1 (might not actually be bitcount, but it has len * 8)
+  int16_t bitCount = (int16_t) 8 * len + pc.lora.crcEnabled * bitsPerCrc - 4 * dr.lora.spreadingFactor  + sfCoeff2 + N_symbol_header;
+  if(bitCount < 0) {
+    bitCount = 0;
+  }
+
+  // add (sfDivisor) - 1 to the numerator to give integer CEIL(...)
+  uint16_t nPreCodedSymbols = (bitCount + (sfDivisor - 1)) / (sfDivisor);
+
+  // preamble can be 65k, therefore nSymbol_x4 needs to be 32 bit
+  uint32_t nSymbol_x4 = (pc.lora.preambleLength + 8) * 4 + sfCoeff1_x4 + nPreCodedSymbols * dr.lora.codingRate * 4;
+  return((float)nSymbol_x4 / 4.0f);
+}
+
 RadioLibTime_t PhysicalLayer::calculateTimeOnAir(ModemType_t modem, DataRate_t dr, PacketConfig_t pc, size_t len) {
-  (void)modem;
-  (void)dr;
-  (void)pc;
-  (void)len;
+  // check active modem
+  if(modem == ModemType_t::RADIOLIB_MODEM_LORA) {
+    // everything is in microseconds to allow integer arithmetic
+    // some constants have .25, these are multiplied by 4, and have _x4 postfix to indicate that fact
+    uint32_t symbolLength_us = (RADIOLIB_UNIT_MEGA(1) << dr.lora.spreadingFactor) / dr.lora.bandwidth;
+    size_t nSymbol_x4 = PhysicalLayer::getNumSymbols(dr, pc, len) * 4;
+    return((symbolLength_us * nSymbol_x4) / 4);
+
+  } else if(modem == ModemType_t::RADIOLIB_MODEM_FSK) {
+    size_t num_bits = ((uint32_t)pc.fsk.crcLength * 8UL) + (uint32_t)pc.fsk.syncWordLength + (uint32_t)pc.fsk.preambleLength + ((uint32_t)len * 8UL);
+    return((num_bits * RADIOLIB_UNIT_MEGA(1)) / dr.fsk.bitRate);
+
+  } else if(modem == ModemType_t::RADIOLIB_MODEM_LRFHSS) {
+    // calculate the number of bits based on coding rate
+    uint16_t N_bits;
+    switch(dr.lrFhss.cr) {
+      case RADIOLIB_LR_FHSS_CR_5_6:
+        N_bits = ((len * 6) + 4) / 5; // this is from the official LR11xx driver, but why the extra +4?
+        break;
+      case RADIOLIB_LR_FHSS_CR_2_3:
+        N_bits = (len * 3) / 2;
+        break;
+      case RADIOLIB_LR_FHSS_CR_1_2:
+        N_bits = len * 2;
+        break;
+      case RADIOLIB_LR_FHSS_CR_1_3:
+        N_bits = len * 3;
+        break;
+      default:
+        return(RADIOLIB_ERR_INVALID_CODING_RATE);
+    }
+
+    // calculate number of bits when accounting for unaligned last block
+    uint16_t N_payBits = (N_bits / RADIOLIB_LR_FHSS_FRAG_BITS) * RADIOLIB_LR_FHSS_BLOCK_BITS;
+    uint16_t N_lastBlockBits = N_bits % RADIOLIB_LR_FHSS_FRAG_BITS;
+    if(N_lastBlockBits) {
+      N_payBits += N_lastBlockBits + 2;
+    }
+
+    // add header bits
+    uint16_t N_totalBits = (RADIOLIB_LR_FHSS_HEADER_BITS * pc.lrFhss.hdrCount) + N_payBits;
+    return(((uint32_t)N_totalBits * 8 * 1000000UL) * (1.0f / RADIOLIB_LR_FHSS_BIT_RATE));
+  
+  } else {
+    return(RADIOLIB_ERR_WRONG_MODEM);
+  }
+
   return(0);
 }
 
@@ -437,7 +583,7 @@ int16_t PhysicalLayer::startDirect() {
   RADIOLIB_ASSERT(state);
 
   // set frequency deviation to the lowest possible value
-  state = setFrequencyDeviation(-1);
+  state = setFrequencyDeviation(0);
   return(state);
 }
 
@@ -522,28 +668,15 @@ void PhysicalLayer::readBit(uint32_t pin) {
 
 #endif
 
-void PhysicalLayer::setPacketReceivedAction(void (*func)(void)) {
-  (void)func;
+void PhysicalLayer::setIrqAction(void (*func)(void), bool rising) {
+  Module* mod = getMod();
+  mod->hal->attachInterrupt(mod->hal->pinToInterrupt(mod->getIrq()), func, 
+    rising ? mod->hal->GpioInterruptRising : mod->hal->GpioInterruptFalling);
 }
 
-void PhysicalLayer::clearPacketReceivedAction() {
-  
-}
-
-void PhysicalLayer::setPacketSentAction(void (*func)(void)) {
-  (void)func;
-}
-
-void PhysicalLayer::clearPacketSentAction() {
-  
-}
-
-void PhysicalLayer::setChannelScanAction(void (*func)(void)) {
-  (void)func;
-}
-
-void PhysicalLayer::clearChannelScanAction() {
-  
+void PhysicalLayer::clearIrqAction() {
+  Module* mod = getMod();
+  mod->hal->detachInterrupt(mod->hal->pinToInterrupt(mod->getIrq()));
 }
 
 int16_t PhysicalLayer::setModem(ModemType_t modem) {
@@ -556,6 +689,11 @@ int16_t PhysicalLayer::getModem(ModemType_t* modem) {
   return(RADIOLIB_ERR_UNSUPPORTED);
 }
 
+int16_t PhysicalLayer::getMode(RadioModeType_t* mode) {
+  (void)mode;
+  return(RADIOLIB_ERR_UNSUPPORTED);
+}
+
 int16_t PhysicalLayer::stageMode(RadioModeType_t mode, RadioModeConfig_t* cfg) {
   (void)mode;
   (void)cfg;
@@ -563,6 +701,16 @@ int16_t PhysicalLayer::stageMode(RadioModeType_t mode, RadioModeConfig_t* cfg) {
 }
 
 int16_t PhysicalLayer::launchMode() {
+  return(RADIOLIB_ERR_UNSUPPORTED);
+}
+
+int16_t PhysicalLayer::writeTxBuffer(const uint8_t* data, size_t len) {
+  (void)data;
+  (void)len;
+  return(RADIOLIB_ERR_UNSUPPORTED);
+}
+
+int16_t PhysicalLayer::clearTxBuffer() {
   return(RADIOLIB_ERR_UNSUPPORTED);
 }
 
@@ -577,3 +725,113 @@ void PhysicalLayer::setTimerFlag() {
   mod->TimerFlag = true;
 }
 #endif
+
+int16_t PhysicalLayer::calculateRxDutyCycle(size_t txPreLen, size_t rxPreLen, uint16_t minSymbols, DataRate_t* dr, uint32_t* wakePeriod, uint32_t* sleepPeriod) {
+  RADIOLIB_ASSERT_PTR(dr);
+  RADIOLIB_ASSERT_PTR(wakePeriod);
+  RADIOLIB_ASSERT_PTR(sleepPeriod);
+  
+  uint16_t senderPreambleLength = txPreLen;
+  if(senderPreambleLength == 0) {
+    senderPreambleLength = rxPreLen;
+  } else if(senderPreambleLength > rxPreLen) {
+    // the unit must be configured to expect a preamble length at least as long as the sender is using
+    return(RADIOLIB_ERR_INVALID_PREAMBLE_LENGTH);
+  }
+  if(minSymbols == 0) {
+    if(dr->lora.spreadingFactor <= 6) {
+      minSymbols = 12;
+    } else {
+      minSymbols = 8;
+    }
+  }
+
+  // if we're not to sleep at all, just use the standard startReceive
+  if(2 * minSymbols > senderPreambleLength) {
+    *sleepPeriod = 0;
+    RADIOLIB_DEBUG_BASIC_PRINTLN("Auto sleep period too short");
+    return(RADIOLIB_ERR_NONE);
+  }
+
+  // worst case is that the sender starts transmitting when we're just less than minSymbols from going back to sleep.
+  // in this case, we don't catch minSymbols before going to sleep,
+  // so we must be awake for at least that long before the sender stops transmitting.
+  uint16_t sleepSymbols = senderPreambleLength - 2 * minSymbols;
+
+  uint32_t symbolLength = ((uint32_t)(10 * 1000) << dr->lora.spreadingFactor) / (10 * dr->lora.bandwidth);
+  *sleepPeriod = symbolLength * sleepSymbols;
+  RADIOLIB_DEBUG_BASIC_PRINTLN("Auto sleep period: %lu", (long unsigned int)*sleepPeriod);
+
+  // when the unit detects a preamble, it starts a timer that will timeout if it doesn't receive a header in time.
+  // the duration is sleepPeriod + 2 * wakePeriod.
+  // The sleepPeriod doesn't take into account shutdown and startup time for the unit (~1ms)
+  // We need to ensure that the timeout is longer than senderPreambleLength.
+  // So we must satisfy: wakePeriod > (preamblePeriod - (sleepPeriod - 1000)) / 2. (A)
+  // we also need to ensure the unit is awake to see at least minSymbols. (B)
+  *wakePeriod = RADIOLIB_MAX(
+    (symbolLength * (senderPreambleLength + 1) - (*sleepPeriod - 1000)) / 2, // (A)
+    symbolLength * (minSymbols + 1)); //(B)
+  RADIOLIB_DEBUG_BASIC_PRINTLN("Auto wake period: %lu", (long unsigned int)*wakePeriod);
+
+  return(RADIOLIB_ERR_NONE);
+}
+
+int16_t PhysicalLayer::setOutputPowerOffset(int8_t offset) {
+  memset(this->paOffsetLut, offset, sizeof(this->paOffsetLut));
+  return(RADIOLIB_ERR_NONE);
+}
+
+int16_t PhysicalLayer::setOutputPowerOffset(const int8_t* lut, size_t steps) {
+  RADIOLIB_ASSERT_PTR(lut);
+  if(steps > sizeof(this->paOffsetLut)) {
+    return(RADIOLIB_ERR_INVALID_OUTPUT_POWER);
+  }
+  memcpy(this->paOffsetLut, lut, steps);
+  return(RADIOLIB_ERR_NONE);
+}
+
+int16_t PhysicalLayer::applyOutputPowerOffset(int8_t base, const int8_t* pwrReq, int8_t* pwrRadio) {
+  RADIOLIB_ASSERT_PTR(pwrReq);
+  RADIOLIB_ASSERT_PTR(pwrRadio);
+  
+  // update the minimum and maximum supported power
+  this->powerMin = base + this->paOffsetLut[0];
+  this->powerMax = base + this->paSteps - 1 + this->paOffsetLut[this->paSteps - 1];
+
+  // check the range
+  RADIOLIB_CHECK_RANGE(*pwrReq, this->powerMin, this->powerMax, RADIOLIB_ERR_INVALID_OUTPUT_POWER);
+
+  // base is the minimum value that the radio can output on its own, pwrReq is the request from user
+  // find first entry in the LUT that achieves the target output
+  uint8_t idx = 0;
+  for(; idx < this->paSteps; idx++) {
+    if(base + idx + this->paOffsetLut[idx] >= *pwrReq) {
+      // output is the base of the table and the index we found 
+      *pwrRadio = base + idx;
+      return(RADIOLIB_ERR_NONE);
+    }
+  }
+
+  RADIOLIB_DEBUG_BASIC_PRINTLN("Found no setting for PA offset to reach %d dBm!", *pwrReq);
+  return(RADIOLIB_ERR_INVALID_OUTPUT_POWER);
+}
+
+int16_t PhysicalLayer::findRxBw(uint32_t rxBw, const uint32_t* rxBwAvg, const uint8_t* lut, size_t lutSize, uint32_t rxBwMax, uint8_t* val) {
+  // iterate through the table and find whether the user-provided value
+  // is lower than the pre-computed average of the adjacent bandwidth values
+  // if it is, we consider that to be a match even though the actual value is not precise
+  for(size_t i = 0; i < (lutSize - 1); i++) {
+    if(rxBw < rxBwAvg[i]) {
+      *val = lut[i];
+      return(RADIOLIB_ERR_NONE);
+    }
+  }
+
+  // if nothing matched up to here, match with the last value
+  if(rxBw <= rxBwMax) {
+    *val = lut[lutSize - 1];
+    return(RADIOLIB_ERR_NONE);
+  }
+
+  return(RADIOLIB_ERR_INVALID_RX_BANDWIDTH);
+}

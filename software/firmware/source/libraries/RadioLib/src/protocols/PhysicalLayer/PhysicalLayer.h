@@ -33,8 +33,8 @@ struct LoRaRate_t {
   /*! \brief LoRa spreading factor */
   uint8_t spreadingFactor;
   
-  /*! \brief LoRa bandwidth in kHz */
-  float bandwidth;
+  /*! \brief LoRa bandwidth in Hz */
+  uint32_t bandwidth;
 
   /*! \brief LoRa coding rate denominator */
   uint8_t codingRate;
@@ -45,11 +45,11 @@ struct LoRaRate_t {
   \brief Data rate structure interpretation in case FSK is used
 */
 struct FSKRate_t {
-  /*! \brief FSK bit rate in kbps */
-  float bitRate;
+  /*! \brief FSK bit rate in bps */
+  uint32_t bitRate;
   
-  /*! \brief FSK frequency deviation in kHz */
-  float freqDev;
+  /*! \brief FSK frequency deviation in Hz */
+  uint32_t freqDev;
 };
 
 /*!
@@ -139,8 +139,11 @@ struct CADScanConfig_t {
   /*! \brief Exit mode after signal detection is complete - module-specific value */
   uint8_t exitMode;
   
-  /*! \brief Timeout in microseconds */
-  RadioLibTime_t timeout;
+  /*! \brief Rx packet timeout in microseconds */
+  RadioLibTime_t rxTimeout;
+
+  /*! \brief Rx sync timeout in symbols */
+  RadioLibTime_t rxSymbols;
 
   /*! \brief Optional IRQ flags to set, bits offset by the value of RADIOLIB_IRQ_ */
   RadioLibIrqFlags_t irqFlags;
@@ -178,7 +181,10 @@ struct StandbyConfig_t {
 struct ReceiveConfig_t {
   /*! \brief  Raw timeout value. Some modules use this argument to specify operation mode (single vs. continuous receive). */
   uint32_t timeout;
-  
+
+  /*! \brief LoRa sync timeout, given as the number of LoRa symbols. */
+  uint16_t syncSymbols;
+
   /*! \brief Sets the IRQ flags. */
   RadioLibIrqFlags_t irqFlags;
   
@@ -246,6 +252,145 @@ enum RadioModeType_t {
   RADIOLIB_RADIO_MODE_SLEEP,
 };
 
+#define RADIOLIB_LORA_SYNC_WORD_PRIVATE                         (0x12UL << 0)   //  7     0     LoRa sync word: private network
+#define RADIOLIB_LORA_SYNC_WORD_PUBLIC                          (0x34UL << 0)   //  7     0                     public network (LoRaWAN)
+
+#define RADIOLIB_LR_FHSS_CR_5_6                                 (0x00UL << 0)   //  7     0     LR-FHSS coding rate: 5/6
+#define RADIOLIB_LR_FHSS_CR_2_3                                 (0x01UL << 0)   //  7     0                          2/3
+#define RADIOLIB_LR_FHSS_CR_1_2                                 (0x02UL << 0)   //  7     0                          1/2
+#define RADIOLIB_LR_FHSS_CR_1_3                                 (0x03UL << 0)   //  7     0                          1/3
+#define RADIOLIB_LR_FHSS_BW_39_06                               (0x00UL << 0)   //  7     0     LR-FHSS bandwidth: 39.06 kHz
+#define RADIOLIB_LR_FHSS_BW_85_94                               (0x01UL << 0)   //  7     0                        85.94 kHz
+#define RADIOLIB_LR_FHSS_BW_136_72                              (0x02UL << 0)   //  7     0                        136.72 kHz
+#define RADIOLIB_LR_FHSS_BW_183_59                              (0x03UL << 0)   //  7     0                        183.59 kHz
+#define RADIOLIB_LR_FHSS_BW_335_94                              (0x04UL << 0)   //  7     0                        335.94 kHz
+#define RADIOLIB_LR_FHSS_BW_386_72                              (0x05UL << 0)   //  7     0                        386.72 kHz
+#define RADIOLIB_LR_FHSS_BW_722_66                              (0x06UL << 0)   //  7     0                        722.66 kHz
+#define RADIOLIB_LR_FHSS_BW_773_44                              (0x07UL << 0)   //  7     0                        773.44 kHz
+#define RADIOLIB_LR_FHSS_BW_1523_4                              (0x08UL << 0)   //  7     0                        1523.4 kHz
+#define RADIOLIB_LR_FHSS_BW_1574_2                              (0x09UL << 0)   //  7     0                        1574.2 kHz
+
+#define RADIOLIB_FLRC_BR_2600                                   (0x00UL << 0)   //  7     0     bitrate/bandwidth: 2600 kbps, 2666 kHz
+#define RADIOLIB_FLRC_BR_2080                                   (0x01UL << 0)   //  7     0                        2080 kbps, 2222 kHz
+#define RADIOLIB_FLRC_BR_1300                                   (0x02UL << 0)   //  7     0                        1300 kbps, 1333 kHz
+#define RADIOLIB_FLRC_BR_1040                                   (0x03UL << 0)   //  7     0                        1040 kbps, 1333 kHz
+#define RADIOLIB_FLRC_BR_650                                    (0x04UL << 0)   //  7     0                        650 kbps, 888 kHz
+#define RADIOLIB_FLRC_BR_520                                    (0x05UL << 0)   //  7     0                        520 kbps, 769 kHz
+#define RADIOLIB_FLRC_BR_325                                    (0x06UL << 0)   //  7     0                        325 kbps, 444 kHz
+#define RADIOLIB_FLRC_BR_260                                    (0x07UL << 0)   //  7     0                        260 kbps, 444 kHz
+#define RADIOLIB_FLRC_CR_1_2                                    (0x00UL << 0)   //  7     0     coding rate: 1/2
+#define RADIOLIB_FLRC_CR_3_4                                    (0x01UL << 0)   //  7     0                  3/4
+#define RADIOLIB_FLRC_CR_1_0                                    (0x02UL << 0)   //  7     0                  1 (un-coded)
+#define RADIOLIB_FLRC_CR_2_3                                    (0x03UL << 0)   //  7     0                  2/3
+
+#define RADIOLIB_LR_FHSS_BIT_RATE                               (488.28215f)    //  31    0     LR FHSS bit rate: 488.28215 bps
+#define RADIOLIB_LR_FHSS_HEADER_BITS                            (114)           //  7     0     LR FHSS packet bit widths: header
+#define RADIOLIB_LR_FHSS_FRAG_BITS                              (48)            //  7     0                                payload fragment
+#define RADIOLIB_LR_FHSS_BLOCK_PREAMBLE_BITS                    (2)             //  7     0                                block preamble
+#define RADIOLIB_LR_FHSS_BLOCK_BITS                             (RADIOLIB_LR_FHSS_FRAG_BITS + RADIOLIB_LR_FHSS_BLOCK_PREAMBLE_BITS)
+
+struct ConfigLoRa_t {
+  /*! \brief Carrier frequency in MHz. Defaults to 434.0 MHz. */
+  uint32_t frequency = RADIOLIB_UNIT_MEGA(434);
+  /*! \brief LoRa bandwidth in kHz. Defaults to 125.0 kHz. */
+  uint32_t bandwidth = RADIOLIB_UNIT_KILO(125);
+  /*! \brief LoRa spreading factor. Defaults to 9. */
+  uint8_t spreadingFactor = 9;
+  /*! \brief LoRa coding rate. Defaults to 7 (coding rate 4/7). Allowed values range from 4 to 8. Note that a value of 4 means no coding,
+  is undocumented and not recommended without your own FEC. */
+  uint8_t codingRate = 7;
+  /*! \brief 1-byte LoRa sync word. Defaults to RADIOLIB_LORA_SYNC_WORD_PRIVATE (0x12). */
+  uint8_t syncWord = RADIOLIB_LORA_SYNC_WORD_PRIVATE;
+  /*! \brief Output power in dBm. Defaults to 10 dBm. */
+  int8_t power = 10;
+  /*! \brief LoRa preamble length in symbols. Defaults to 8 symbols. */
+  uint16_t preambleLength = 8;
+};
+
+struct ConfigFSK_t {
+  /*! \brief Carrier frequency in MHz. Defaults to 434.0 MHz. */
+  uint32_t frequency = RADIOLIB_UNIT_MEGA(434);
+  /*! \brief FSK bit rate in kbps. Defaults to 4.8 kbps. */
+  uint32_t bitRate = 4800;
+  /*! \brief FSK frequency deviation in kHz. Defaults to 5.0 kHz. */
+  uint32_t frequencyDeviation = RADIOLIB_UNIT_KILO(5);
+  /*! \brief FSK receiver bandwidth in kHz. Defaults to 125.0 kHz. */
+  uint32_t receiverBandwidth = RADIOLIB_UNIT_KILO(125);
+  /*! \brief Output power in dBm. Defaults to 10 dBm. */
+  int8_t power = 10;
+  /*! \brief FSK preamble length in bits. Defaults to 16 bits. */
+  uint16_t preambleLength = 16;
+};
+
+struct ConfigBPSK_t {
+  /*! \brief Carrier frequency in MHz. Defaults to 434.0 MHz. */
+  uint32_t frequency = RADIOLIB_UNIT_MEGA(434);
+  /*! \brief FSK bit rate in kbps. Defaults to 4.8 kbps. */
+  uint32_t bitRate = 4800;
+  /*! \brief Output power in dBm. Defaults to 10 dBm. */
+  int8_t power = 10;
+};
+
+struct ConfigOOK_t {
+  /*! \brief Carrier frequency in MHz. Defaults to 434.0 MHz. */
+  uint32_t frequency = RADIOLIB_UNIT_MEGA(434);
+  /*! \brief FSK bit rate in kbps. Defaults to 4.8 kbps. */
+  uint32_t bitRate = 4800;
+  /*! \brief FSK receiver bandwidth in kHz. Defaults to 125.0 kHz. */
+  uint32_t receiverBandwidth = RADIOLIB_UNIT_KILO(125);
+  /*! \brief Output power in dBm. Defaults to 10 dBm. */
+  int8_t power = 10;
+  /*! \brief FSK preamble length in bits. Defaults to 16 bits. */
+  uint16_t preambleLength = 16;
+};
+
+struct ConfigLRFHSS_t {
+  /*! \brief Carrier frequency in MHz. Defaults to 434.0 MHz. */
+  uint32_t frequency = RADIOLIB_UNIT_MEGA(434);
+  /*! \brief LR-FHSS bandwidth, one of RADIOLIB_LR_FHSS_BW_* values. Defaults to 722.66 kHz. */
+  uint8_t bandwidth = RADIOLIB_LR_FHSS_BW_722_66;
+  /*! \brief LR-FHSS coding rate, one of RADIOLIB_LR_FHSS_CR_* values. Defaults to 2/3 coding rate. */
+  uint8_t codingRate = RADIOLIB_LR_FHSS_CR_2_3;
+  /*! \brief Whether to use narrow (3.9 kHz) or wide (25.39 kHz) grid spacing. Defaults to true (narrow/non-FCC) grid. */
+  bool narrowGrid = true;
+  /*! \brief Output power in dBm. Defaults to 10 dBm. */
+  int8_t power = 10;
+};
+
+struct ConfigFLRC_t {
+  /*! \brief Carrier frequency in MHz. Defaults to 434.0 MHz. */
+  uint32_t frequency = RADIOLIB_UNIT_MEGA(434);
+  /*! \brief FLRC bit rate in kbps. Defaults to 650 kbps. */
+  uint32_t bitRate = RADIOLIB_UNIT_KILO(650);
+  /*! \brief FLRC coding rate. Defaults to RADIOLIB_FLRC_CR_2_3 (coding rate 2/3). */
+  uint8_t codingRate = RADIOLIB_FLRC_CR_2_3;
+  /*! \brief Output power in dBm. Defaults to 10 dBm. */
+  int8_t power = 10;
+  /*! \brief FLRC preamble length in bits. Defaults to 16 bits. */
+  uint16_t preambleLength = 16;
+  /*! \brief Time-bandwidth product of the Gaussian filter to be used for shaping. Defaults to 0.5. */
+  uint8_t dataShaping = RADIOLIB_SHAPING_0_5;
+};
+
+struct ConfigBLE_t {
+  /*! \brief Carrier frequency in MHz. Defaults to 2400.0 MHz. */
+  uint32_t frequency = RADIOLIB_UNIT_MEGA(2400);
+  /*! \brief BLE bit rate in kbps. Defaults to 800 kbps. */
+  uint16_t bitRate = 800;
+  /*! \brief BLE frequency deviation in kHz. Defaults to 400.0 kHz. */
+  uint32_t frequencyDeviation = RADIOLIB_UNIT_KILO(400);
+  /*! \brief Output power in dBm. Defaults to 10 dBm. */
+  int8_t power = 10;
+  /*! \brief Time-bandwidth product of the Gaussian filter to be used for shaping. Defaults to 0.5. */
+  uint8_t dataShaping = RADIOLIB_SHAPING_0_5;
+};
+
+/*!
+  \defgroup module_config_vars Module Hardware Configuration Variables
+  \brief A centralized list of all module configurations which are not part of the various Config_t structures.
+  When changing these values it has to be done prior to radio initialization using the begin() method!
+*/
+
 /*!
   \class PhysicalLayer
 
@@ -262,6 +407,13 @@ class PhysicalLayer {
 
     /*! \brief  Maximum length of packet that can be received by the module. */
     size_t maxPacketLength;
+
+    /*!
+      \brief Whether to reset the module on startup. Setting to false allows to restore radio operation
+      by calling begin after deep sleep mode on some platforms (like ESP32).
+      \ingroup module_config_vars
+    */
+    bool resetOnStartup = true;
 
     // constructor
 
@@ -450,25 +602,62 @@ class PhysicalLayer {
 
     /*!
       \brief Sets carrier frequency. Must be implemented in module class.
-      \param freq Carrier frequency to be set in MHz.
+      \param freq Carrier frequency to be set in Hz.
       \returns \ref status_codes
     */
-    virtual int16_t setFrequency(float freq);
+    virtual int16_t setFrequency(uint32_t freq);
 
     /*!
       \brief Sets FSK bit rate. Only available in FSK mode. Must be implemented in module class.
-      \param br Bit rate to be set (in kbps).
+      \param br Bit rate to be set (in bps).
       \returns \ref status_codes
     */
-    virtual int16_t setBitRate(float br);
+    virtual int16_t setBitRate(uint32_t br);
 
     /*!
       \brief Sets FSK frequency deviation from carrier frequency. Only available in FSK mode.
       Must be implemented in module class.
-      \param freqDev Frequency deviation to be set (in kHz).
+      \param freqDev Frequency deviation to be set in Hz.
       \returns \ref status_codes
     */
-    virtual int16_t setFrequencyDeviation(float freqDev);
+    virtual int16_t setFrequencyDeviation(uint32_t freqDev);
+
+    /*!
+      \brief Sets LoRa spreading factor. Must be implemented in module class.
+      \param sf LoRa spreading factor to be set.
+      \returns \ref status_codes
+    */
+    virtual int16_t setSpreadingFactor(uint8_t sf);
+
+    /*!
+      \brief Sets LoRa bandwidth. Must be implemented in module class.
+      \param bw LoRa bandwidth to be set in Hz.
+      \returns \ref status_codes
+    */
+    virtual int16_t setBandwidth(uint32_t bw);
+
+    /*!
+      \brief Sets LoRa coding rate denominator. Must be implemented in module class.
+      \param cr LoRa coding rate denominator to be set. Allowed values range from 4 to 8.
+       Note that a value of 4 means no coding, is undocumented and not recommended without your own FEC.
+      \param longInterleave Enable long interleaver when set to true.
+      Note that with long interleaver enabled, CR 4/7 is not possible, 
+      there are packet length restrictions,
+      and it is not compatible with SX127x radios!
+      \returns \ref status_codes
+    */
+    virtual int16_t setCodingRate(uint8_t cr, bool longInterleave = false);
+
+    /*!
+      \brief Sets LR-FHSS configuration. Must be implemented in module class.
+      \param bw LR-FHSS bandwidth, one of RADIOLIB_LR_FHSS_BW_* values.
+      \param cr LR-FHSS coding rate, one of RADIOLIB_LR_FHSS_CR_* values.
+      \param narrowGrid True for narrow (non-FCC) hopping grid; false for wide (FCC) grid.
+      \param hdrCount Header packet count, 1 - 4. Defaults to 3.
+      \param hopSeed 9-bit seed number for PRNG generation of the hopping sequence. Defaults to 0x13A.
+      \returns \ref status_codes
+    */
+    virtual int16_t setLrFhssConfig(uint8_t bw, uint8_t cr, bool narrowGrid, uint8_t hdrCount = 3, uint16_t hopSeed = 0x13A);
 
     /*!
       \brief Sets GFSK data shaping. Only available in FSK mode. Must be implemented in module class.
@@ -499,12 +688,31 @@ class PhysicalLayer {
     virtual int16_t setOutputPower(int8_t power);
 
     /*!
-      \brief Check if output power is configurable. Must be implemented in module class if the module supports it.
-      \param power Output power in dBm. The allowed range depends on the module used.
-      \param clipped Clipped output power value to what is possible within the module's range.
+      \brief Sets offset of the output power. Useful for devices where the radio has an external power amplifier,
+      or of the RF system has a known loss between the radio and the antenna.
+      NOTE: This method must be called BEFORE any calls to radio.begin() or radio.setOutputPower()
+      for the offset to be applied!
+      \param offset Offset to apply. If the PA has a linear gain of 12 dB, call radio.setOutputPowerOffset(12).
+      If the setup has 1 dB of loss, call radio.setOutputPowerOffset(-1) to compensate.
       \returns \ref status_codes
     */
-    virtual int16_t checkOutputPower(int8_t power, int8_t* clipped);
+    int16_t setOutputPowerOffset(int8_t offset);
+
+    /*!
+      \brief Sets offset of the output power. Useful for devices where the radio has an external power amplifier,
+      or of the RF system has a known loss between the radio and the antenna.
+      This overload allows to compensate a non-linear PA gain, dependant on the radio power output via a lookup table.
+      NOTE: This method must be called BEFORE any calls to radio.begin() or radio.setOutputPower()
+      for the offset to be applied!
+      \param lut Pointer to a lookup table to use - for each output power configuration, value from the lookup table
+      will be applied as offset.
+      NOTE: The lookup table must be monotonically decreasing (values are always either lowering 
+      or remaining the same) and in 1 dB steps.
+      \param steps Number of steps/entries in the lookup table - this depends on the range of output power
+      by the radio module. Different radio modules support different output power ranges!
+      \returns \ref status_codes
+    */
+    int16_t setOutputPowerOffset(const int8_t* lut, size_t steps);
 
     /*!
       \brief Set sync word. Must be implemented in module class if the module supports it.
@@ -516,10 +724,11 @@ class PhysicalLayer {
 
     /*!
       \brief Set preamble length. Must be implemented in module class if the module supports it.
-      \param len Preamble length in bytes. Maximum length depends on the module used.
+      \param len Preamble length in symbols (LoRa) or bits (FSK). Maximum length depends on the module used.
+      \param detLen Minimum detected preamble length during reception. Allowed values depend on the module used.
       \returns \ref status_codes
     */
-    virtual int16_t setPreambleLength(size_t len);
+    virtual int16_t setPreambleLength(size_t len, size_t detLen = 0xFFFFFFFF);
     
     /*!
       \brief Set data rate. Must be implemented in module class if the module supports it.
@@ -557,6 +766,15 @@ class PhysicalLayer {
       \returns SNR of the last received packet in dB.
     */
     virtual float getSNR();
+
+    /*!
+      \brief Convert from bytes to LoRa symbols.
+      \param dr Data rate.
+      \param pc Packet configuration.
+      \param len Payload length in bytes.
+      \returns The total number of LoRa symbols, including preamble, sync and possible header.
+    */
+    static float getNumSymbols(DataRate_t dr, PacketConfig_t pc, size_t len);
     
     /*!
       \brief Calculate the expected time-on-air for a given modem, data rate, packet configuration and payload size.
@@ -663,7 +881,7 @@ class PhysicalLayer {
       \brief Check whether the current communication channel is free or occupied. Performs CAD for LoRa modules,
       or RSSI measurement for FSK modules.
       \returns RADIOLIB_CHANNEL_FREE when channel is free,
-      RADIOLIB_PREAMBLE_DETECTEDwhen occupied or other \ref status_codes.
+      RADIOLIB_LORA_DETECTED when occupied or other \ref status_codes.
     */
     virtual int16_t scanChannel();
 
@@ -672,7 +890,7 @@ class PhysicalLayer {
       or RSSI measurement for FSK modules.
       \param config Scan configuration structure. Interpretation depends on currently active modem.
       \returns RADIOLIB_CHANNEL_FREE when channel is free,
-      RADIOLIB_PREAMBLE_DETECTEDwhen occupied or other \ref status_codes.
+      RADIOLIB_LORA_DETECTED when occupied or other \ref status_codes.
     */
     virtual int16_t scanChannel(const ChannelScanConfig_t &config);
 
@@ -747,37 +965,16 @@ class PhysicalLayer {
     #endif
 
     /*!
-      \brief Sets interrupt service routine to call when a packet is received.
+      \brief Sets interrupt service routine to call when IRQ is activated.
       \param func ISR to call.
+      \param rising Whether to activate on rising (true) or falling (false) edge, defaults to rising.
     */
-    virtual void setPacketReceivedAction(void (*func)(void));
+    virtual void setIrqAction(void (*func)(void), bool rising = true);
 
     /*!
-      \brief Clears interrupt service routine to call when a packet is received.
+      \brief Clears interrupt service routine to call when IRQ is activated.
     */
-    virtual void clearPacketReceivedAction();
-
-    /*!
-      \brief Sets interrupt service routine to call when a packet is sent.
-      \param func ISR to call.
-    */
-    virtual void setPacketSentAction(void (*func)(void));
-
-    /*!
-      \brief Clears interrupt service routine to call when a packet is sent.
-    */
-    virtual void clearPacketSentAction();
-    
-    /*!
-      \brief Sets interrupt service routine to call when a channel scan is finished.
-      \param func ISR to call.
-    */
-    virtual void setChannelScanAction(void (*func)(void));
-
-    /*!
-      \brief Clears interrupt service routine to call when a channel scan is finished.
-    */
-    virtual void clearChannelScanAction();
+    virtual void clearIrqAction();
 
     /*!
       \brief Set modem for the radio to use. Will perform full reset and reconfigure the radio
@@ -795,6 +992,18 @@ class PhysicalLayer {
     virtual int16_t getModem(ModemType_t* modem);
 
     /*!
+      \brief Read the operating mode the radio is in, as the chip reports it.
+      Unlike PhysicalLayer::stagedMode, which is what was last asked of the radio, this reads the
+      hardware, so a caller can tell a radio that has left a mode on its own - a receive that did not
+      survive a frame, or a chip that lost its state - from one that is still in it.
+      \param mode Pointer to the variable to save the mode into. A mode the chip reports that has no
+      RadioModeType_t equivalent, frequency synthesis for example, is reported as
+      RADIOLIB_RADIO_MODE_NONE.
+      \returns \ref status_codes
+    */
+    virtual int16_t getMode(RadioModeType_t* mode);
+
+    /*!
       \brief Stage mode of the radio to be launched later using launchMode.
       \param mode Radio mode to prepare.
       \param cfg Configuration of this mode (mode-dependent).
@@ -807,6 +1016,28 @@ class PhysicalLayer {
       \returns \ref status_codes
     */
     virtual int16_t launchMode();
+
+    /*!
+      \brief Write a payload into the transmit buffer without staging or starting a transmission.
+      This allows the payload write, which is the slowest part of starting a transmission, to be done
+      while the radio is busy with something else - during a channel scan, for example. The
+      transmission is staged afterwards by calling stageMode with RADIOLIB_RADIO_MODE_TX and
+      RadioModeConfig_t::transmit.data set to NULL, which sets the packet parameters and the IRQ
+      mapping for the payload already in the buffer; transmit.len must still be set to its length.
+      The buffer holds exactly this payload after the call, whether or not one was written before.
+      \param data Payload to write into the transmit buffer.
+      \param len Payload length in bytes.
+      \returns \ref status_codes
+    */
+    virtual int16_t writeTxBuffer(const uint8_t* data, size_t len);
+
+    /*!
+      \brief Discard a payload previously written by writeTxBuffer. On radios whose transmit buffer
+      is simply overwritten by the next write there is nothing to discard, and this reports success
+      without touching the radio.
+      \returns \ref status_codes
+    */
+    virtual int16_t clearTxBuffer();
 
     #if RADIOLIB_INTERRUPT_TIMING
 
@@ -825,11 +1056,59 @@ class PhysicalLayer {
 
     #endif
 
+    /*!
+      \brief Calculates sleep and wake cycles for startReceiveDutyCycle methods so that the receiver should not miss any messages.
+      Useful only for LoRa modems. 
+      \param txPreLen Expected preamble length of the messages to receive.
+      If set to zero, the receiver preamble length will be used.
+      This value cannot exceed the configured preamble length. If the sender preamble length is variable, set the
+      maximum expected length by calling setPreambleLength(maximumExpectedLength) prior to this method, and use the
+      minimum expected length here.
+      \param rxPreLen Currently configured preamble length of the receiver (this radio).
+      \param minSymbols Ensure that the unit will catch at least this many symbols of any preamble of the specified senderPreambleLength.
+      To reliably latch a preamble, the receiver requires 8 symbols for SF7-12 and 12 symbols for SF5-6.
+      If set to zero, the minimum required symbols will be used.
+      \param dr Pointer to structure holding LoRa data rate information (only spreading factor and bandwidth are used).
+      \param wakePeriod Pointer to variable where the calculated wake period in microseconds will be stored.
+      \param sleePeriod Pointer to variable where the calculated sleep period in microseconds will be stored.
+      \returns \ref status_codes
+    */
+    int16_t calculateRxDutyCycle(size_t txPreLen, size_t rxPreLen, uint16_t minSymbols, DataRate_t* dr, uint32_t* wakePeriod, uint32_t* sleepPeriod);
+
+    /*!
+      \brief Get the minimum output power supported by the radio.
+      This includes any previously configured PA offset.
+      \returns The minimum supported output power in dBm.
+    */
+    int8_t getOutputPowerMin() const { return(powerMin); }
+    
+    /*!
+      \brief Get the maximum output power supported by the radio.
+      This includes any previously configured PA offset.
+      \returns The maximum supported output power in dBm.
+    */
+    int8_t getOutputPowerMax() const { return(powerMax); }
+
 #if !RADIOLIB_GODMODE
   protected:
 #endif
+    int8_t powerMin = 0, powerMax = 0;
+    uint8_t paSteps = 0;
+    
     uint32_t irqMap[10] = { 0 };
     RadioModeType_t stagedMode = RADIOLIB_RADIO_MODE_NONE;
+    
+    /*!
+      \brief Apply output power offset and check power configuration range is feasible for the radio.
+      \param base Base value of the PA lookup table.
+      NOTE: If the radio implements multiple power-devepended transmit paths,
+      the base needs to be the minimum!
+      \param pwrReq Pointer to variable holding power requested by the user.
+      \param pwrRadio Pointer to variable where resulting power with applied offset will be saved.
+      \returns \ref status_codes
+    */
+    int16_t applyOutputPowerOffset(int8_t base, const int8_t* pwrReq, int8_t* pwrRadio);
+    int16_t findRxBw(uint32_t rxBw, const uint32_t* rxBwAvg, const uint8_t* lut, size_t lutSize, uint32_t rxBwMax, uint8_t* val);
 
 #if !RADIOLIB_EXCLUDE_DIRECT_RECEIVE
     void updateDirectBuffer(uint8_t bit);
@@ -866,6 +1145,8 @@ class PhysicalLayer {
     friend class FT8Client;
     friend class LoRaWANNode;
     friend class M17Client;
+
+    int8_t paOffsetLut[48] = { 0 };
 };
 
 #endif

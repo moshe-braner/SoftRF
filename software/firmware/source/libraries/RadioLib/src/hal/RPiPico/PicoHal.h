@@ -15,7 +15,7 @@
 #include "hardware/gpio.h"
 #include "pico/multicore.h"
 
-#define PI_PICO_MAX_USER_GPIO  (48)
+#define PI_PICO_MAX_USER_GPIO  (NUM_BANK0_GPIOS)
 
 // because the Pico SDK does not allow to pass user data into interrupt handlers,
 // we keep it as a global here. This is hacky and means that multiple PicoHal
@@ -26,10 +26,15 @@ static uint32_t picoHalIrqEventMasks[PI_PICO_MAX_USER_GPIO] = { 0 };
 static uint64_t picoHalIrqMask = 0;
 
 static void picoInterruptHandler(void) {
-  for(int gpio = 0; gpio < PI_PICO_MAX_USER_GPIO; gpio++) {
-    if(gpio_get_irq_event_mask(gpio) == picoHalIrqEventMasks[gpio]) {
-      gpio_acknowledge_irq(gpio, picoHalIrqEventMasks[gpio]);
-      if(picoHalUserCallbacks[gpio]) {
+  for(unsigned int gpio = 0; gpio < PI_PICO_MAX_USER_GPIO; gpio++) {
+    // Skip pins that are not managed by us.
+    if(picoHalIrqEventMasks[gpio] == 0) {
+      continue;
+    }
+    uint32_t activeEvents = gpio_get_irq_event_mask(gpio);
+    if(activeEvents) {
+      gpio_acknowledge_irq(gpio, activeEvents);
+      if((activeEvents & picoHalIrqEventMasks[gpio]) && picoHalUserCallbacks[gpio]) {
         picoHalUserCallbacks[gpio]();
       }
     }
@@ -50,13 +55,13 @@ public:
     _mosiPin(mosiPin),
     _sckPin(sckPin){}
 
-  void init() override {
+  int16_t init() override {
     stdio_init_all();
-    spiBegin();
+    return(spiBegin());
   }
 
-  void term() override {
-    spiEnd();
+  int16_t term() override {
+    return(spiEnd());
   }
 
   // GPIO-related methods (pinMode, digitalWrite etc.) should check
@@ -165,22 +170,25 @@ public:
   void tone(uint32_t pin, unsigned int frequency, unsigned long duration = 0) override;
 
   void noTone(uint32_t pin) override {
+    (void)pin; // avoid unused parameter warning
     multicore_reset_core1();
   }
 
-  void spiBegin() {
+  int16_t spiBegin() {
     spi_init(_spiChannel, _spiSpeed);
     spi_set_format(_spiChannel, 8, SPI_CPOL_0, SPI_CPHA_0, SPI_MSB_FIRST);
 
     gpio_set_function(_sckPin, GPIO_FUNC_SPI);
     gpio_set_function(_mosiPin, GPIO_FUNC_SPI);
     gpio_set_function(_misoPin, GPIO_FUNC_SPI);
+    return(RADIOLIB_ERR_NONE);
   }
 
   void spiBeginTransaction() {}
 
-  void spiTransfer(uint8_t *out, size_t len, uint8_t *in) {
+  int16_t spiTransfer(uint8_t *out, size_t len, uint8_t *in) {
     spi_write_read_blocking(_spiChannel, out, in, len);
+    return(RADIOLIB_ERR_NONE);
   }
 
   void yield() override {
@@ -189,8 +197,9 @@ public:
 
   void spiEndTransaction() {}
 
-  void spiEnd() {
+  int16_t spiEnd() {
     spi_deinit(_spiChannel);
+    return(RADIOLIB_ERR_NONE);
   }
 
 private:

@@ -8,6 +8,7 @@
 LR2021::LR2021(Module* mod) : LRxxxx(mod) {
   this->freqStep = RADIOLIB_LR2021_FREQUENCY_STEP_SIZE;
   this->maxPacketLength = RADIOLIB_LR2021_MAX_PACKET_LENGTH;
+  this->implicitLen = RADIOLIB_LR2021_MAX_PACKET_LENGTH;
   this->irqMap[RADIOLIB_IRQ_TX_DONE] = RADIOLIB_LR2021_IRQ_TX_DONE;
   this->irqMap[RADIOLIB_IRQ_RX_DONE] = RADIOLIB_LR2021_IRQ_RX_DONE;
   this->irqMap[RADIOLIB_IRQ_PREAMBLE_DETECTED] = RADIOLIB_LR2021_IRQ_PREAMBLE_DETECTED;
@@ -18,30 +19,31 @@ LR2021::LR2021(Module* mod) : LRxxxx(mod) {
   this->irqMap[RADIOLIB_IRQ_CAD_DONE] = RADIOLIB_LR2021_IRQ_CAD_DONE;
   this->irqMap[RADIOLIB_IRQ_CAD_DETECTED] = RADIOLIB_LR2021_IRQ_CAD_DETECTED;
   this->irqMap[RADIOLIB_IRQ_TIMEOUT] = RADIOLIB_LR2021_IRQ_TIMEOUT;
+  this->updatePowerLimits(false);
 }
 
-int16_t LR2021::begin(float freq, float bw, uint8_t sf, uint8_t cr, uint8_t syncWord, int8_t power, uint16_t preambleLength, float tcxoVoltage) {
+int16_t LR2021::begin(const ConfigLoRa_t& cfg) {
   // set module properties and perform initial setup
-  int16_t state = this->modSetup(freq, tcxoVoltage, RADIOLIB_LR2021_PACKET_TYPE_LORA);
+  int16_t state = this->modSetup(cfg.frequency, RADIOLIB_LR2021_PACKET_TYPE_LORA);
   RADIOLIB_ASSERT(state);
 
   // configure publicly accessible settings
-  state = setBandwidth(bw);
+  state = setBandwidth(cfg.bandwidth);
   RADIOLIB_ASSERT(state);
 
-  state = setSpreadingFactor(sf);
+  state = setSpreadingFactor(cfg.spreadingFactor);
   RADIOLIB_ASSERT(state);
 
-  state = setCodingRate(cr);
+  state = setCodingRate(cfg.codingRate);
   RADIOLIB_ASSERT(state);
 
-  state = setSyncWord(syncWord);
+  state = setSyncWord(cfg.syncWord);
   RADIOLIB_ASSERT(state);
 
-  state = setOutputPower(power);
+  state = setOutputPower(cfg.power);
   RADIOLIB_ASSERT(state);
 
-  state = setPreambleLength(preambleLength);
+  state = setPreambleLength(cfg.preambleLength);
   RADIOLIB_ASSERT(state);
 
   // set publicly accessible settings that are not a part of begin method
@@ -52,28 +54,28 @@ int16_t LR2021::begin(float freq, float bw, uint8_t sf, uint8_t cr, uint8_t sync
   return(state);
 }
 
-int16_t LR2021::beginGFSK(float freq, float br, float freqDev, float rxBw, int8_t power, uint16_t preambleLength, float tcxoVoltage) {
+int16_t LR2021::beginGFSK(const ConfigFSK_t& cfg) {
   this->rxBandwidth = RADIOLIB_LR2021_GFSK_OOK_RX_BW_153_8;
-  this->frequencyDev = freqDev * 1000.0f;
+  this->frequencyDev = cfg.frequencyDeviation;
 
   // set module properties and perform initial setup
-  int16_t state = this->modSetup(freq, tcxoVoltage, RADIOLIB_LR2021_PACKET_TYPE_GFSK);
+  int16_t state = this->modSetup(cfg.frequency, RADIOLIB_LR2021_PACKET_TYPE_GFSK);
   RADIOLIB_ASSERT(state);
 
   // configure publicly accessible settings
-  state = setBitRate(br);
+  state = setBitRate(cfg.bitRate);
   RADIOLIB_ASSERT(state);
 
-  state = setFrequencyDeviation(freqDev);
+  state = setFrequencyDeviation(cfg.frequencyDeviation);
   RADIOLIB_ASSERT(state);
 
-  state = setRxBandwidth(rxBw);
+  state = setRxBandwidth(cfg.receiverBandwidth);
   RADIOLIB_ASSERT(state);
 
-  state = setOutputPower(power);
+  state = setOutputPower(cfg.power);
   RADIOLIB_ASSERT(state);
 
-  state = setPreambleLength(preambleLength);
+  state = setPreambleLength(cfg.preambleLength);
   RADIOLIB_ASSERT(state);
 
   // set publicly accessible settings that are not a part of begin method
@@ -94,24 +96,24 @@ int16_t LR2021::beginGFSK(float freq, float br, float freqDev, float rxBw, int8_
   return(state);
 }
 
-int16_t LR2021::beginOOK(float freq, float br, float rxBw, int8_t power, uint16_t preambleLength, float tcxoVoltage) {
+int16_t LR2021::beginOOK(const ConfigOOK_t& cfg) {
   this->rxBandwidth = RADIOLIB_LR2021_GFSK_OOK_RX_BW_153_8;
 
   // set module properties and perform initial setup
-  int16_t state = this->modSetup(freq, tcxoVoltage, RADIOLIB_LR2021_PACKET_TYPE_OOK);
+  int16_t state = this->modSetup(cfg.frequency, RADIOLIB_LR2021_PACKET_TYPE_OOK);
   RADIOLIB_ASSERT(state);
 
   // configure publicly accessible settings
-  state = setBitRate(br);
+  state = setBitRate(cfg.bitRate);
   RADIOLIB_ASSERT(state);
 
-  state = setRxBandwidth(rxBw);
+  state = setRxBandwidth(cfg.receiverBandwidth);
   RADIOLIB_ASSERT(state);
 
-  state = setOutputPower(power);
+  state = setOutputPower(cfg.power);
   RADIOLIB_ASSERT(state);
 
-  state = setPreambleLength(preambleLength);
+  state = setPreambleLength(cfg.preambleLength);
   RADIOLIB_ASSERT(state);
 
   // set publicly accessible settings that are not a part of begin method
@@ -131,20 +133,17 @@ int16_t LR2021::beginOOK(float freq, float br, float rxBw, int8_t power, uint16_
   state = setCRC(2);
   return(state);
 }
-    
-int16_t LR2021::beginLRFHSS(float freq, uint8_t bw, uint8_t cr, bool narrowGrid, int8_t power, float tcxoVoltage) {
-// set module properties and perform initial setup
-  int16_t state = this->modSetup(freq, tcxoVoltage, RADIOLIB_LR2021_PACKET_TYPE_LR_FHSS);
-  RADIOLIB_ASSERT(state);
 
-  // set grid spacing
-  this->lrFhssGrid = narrowGrid ? RADIOLIB_LRXXXX_LR_FHSS_GRID_STEP_NON_FCC : RADIOLIB_LRXXXX_LR_FHSS_GRID_STEP_FCC;
+int16_t LR2021::beginLRFHSS(const ConfigLRFHSS_t& cfg) {
+  // set module properties and perform initial setup
+  int16_t state = this->modSetup(cfg.frequency, RADIOLIB_LR2021_PACKET_TYPE_LR_FHSS);
+  RADIOLIB_ASSERT(state);
 
   // configure publicly accessible settings
-  state = setLrFhssConfig(bw, cr);
+  state = setLrFhssConfig(cfg.bandwidth, cfg.codingRate, cfg.narrowGrid);
   RADIOLIB_ASSERT(state);
 
-  state = setOutputPower(power);
+  state = setOutputPower(cfg.power);
   RADIOLIB_ASSERT(state);
 
   uint8_t syncWord[] = { 0x12, 0xAD, 0x10, 0x1B };
@@ -152,37 +151,34 @@ int16_t LR2021::beginLRFHSS(float freq, uint8_t bw, uint8_t cr, bool narrowGrid,
   return(state);
 }
 
-int16_t LR2021::beginFLRC(float freq, uint16_t br, uint8_t cr, int8_t pwr, uint16_t preambleLength, uint8_t dataShaping, float tcxoVoltage) {
+int16_t LR2021::beginFLRC(const ConfigFLRC_t& cfg) {
   // initialize FLRC modulation variables
-  this->bitRateFlrc = br;
+  this->bitRateFlrc = cfg.bitRate;
   this->codingRateFlrc = RADIOLIB_LR2021_FLRC_CR_3_4;
   this->pulseShape = RADIOLIB_LR2021_GFSK_BPSK_FLRC_OOK_SHAPING_GAUSS_BT_0_5;
 
   // initialize FLRC packet variables
-  this->preambleLengthGFSK = preambleLength;
+  this->preambleLengthGFSK = cfg.preambleLength;
   this->crcLenGFSK = 1;
 
   // set module properties and perform initial setup
-  int16_t state = this->modSetup(freq, tcxoVoltage, RADIOLIB_LR2021_PACKET_TYPE_FLRC);
+  int16_t state = this->modSetup(cfg.frequency, RADIOLIB_LR2021_PACKET_TYPE_FLRC);
   RADIOLIB_ASSERT(state);
 
   // configure publicly accessible settings
-  state = setFrequency(freq);
+  state = setBitRate(cfg.bitRate);
   RADIOLIB_ASSERT(state);
 
-  state = setBitRate(br);
+  state = setCodingRate(cfg.codingRate);
   RADIOLIB_ASSERT(state);
 
-  state = setCodingRate(cr);
+  state = setOutputPower(cfg.power);
   RADIOLIB_ASSERT(state);
 
-  state = setOutputPower(pwr);
+  state = setPreambleLength(cfg.preambleLength);
   RADIOLIB_ASSERT(state);
 
-  state = setPreambleLength(preambleLength);
-  RADIOLIB_ASSERT(state);
-
-  state = setDataShaping(dataShaping);
+  state = setDataShaping(cfg.dataShaping);
   RADIOLIB_ASSERT(state);
 
   // set publicly accessible settings that are not a part of begin method
@@ -210,7 +206,7 @@ int16_t LR2021::transmit(const uint8_t* data, size_t len, uint8_t addr) {
     }
 
     // Long Interleaver supports up to 253 bytes if CRC is enabled
-    if (this->crcTypeLoRa == RADIOLIB_LR2021_LORA_CRC_ENABLED && (len > RADIOLIB_LR2021_MAX_PACKET_LENGTH - 2)) {
+    if (this->crcTypeLoRa == RADIOLIB_LRXXXX_LORA_CRC_ENABLED && (len > RADIOLIB_LR2021_MAX_PACKET_LENGTH - 2)) {
       return(RADIOLIB_ERR_PACKET_TOO_LONG);
     }  
   } 
@@ -291,7 +287,7 @@ int16_t LR2021::receive(uint8_t* data, size_t len, RadioLibTime_t timeout) {
   RADIOLIB_DEBUG_BASIC_PRINTLN("Timeout in %lu ms", timeoutInternal);
 
   // start reception
-  uint32_t timeoutValue = (uint32_t)(((float)timeoutInternal * 1000.0f) / 30.52f);
+  uint32_t timeoutValue = (uint32_t)((float)timeoutInternal * (1000.0f / 30.52f));
   state = startReceive(timeoutValue);
   RADIOLIB_ASSERT(state);
 
@@ -354,7 +350,8 @@ int16_t LR2021::scanChannel() {
       .detPeak = RADIOLIB_LR2021_CAD_PARAM_DEFAULT,
       .detMin = RADIOLIB_LR2021_CAD_PARAM_DEFAULT,
       .exitMode = RADIOLIB_LR2021_CAD_PARAM_DEFAULT,
-      .timeout = 0,
+      .rxTimeout = 0,
+      .rxSymbols = 0,
       .irqFlags = RADIOLIB_IRQ_CAD_DEFAULT_FLAGS,
       .irqMask = RADIOLIB_IRQ_CAD_DEFAULT_MASK,
     },
@@ -362,9 +359,9 @@ int16_t LR2021::scanChannel() {
   return(this->scanChannel(cfg));
 }
 
-int16_t LR2021::scanChannel(const ChannelScanConfig_t &config) {
+int16_t LR2021::scanChannel(const ChannelScanConfig_t &cfg) {
   // set mode to CAD
-  int state = startChannelScan(config);
+  int state = startChannelScan(cfg);
   RADIOLIB_ASSERT(state);
 
   // wait for channel activity detected or timeout
@@ -377,7 +374,7 @@ int16_t LR2021::scanChannel(const ChannelScanConfig_t &config) {
 }
 
 int16_t LR2021::standby() {
-  return(this->standby(RADIOLIB_LR2021_STANDBY_RC));
+  return(LR2021::standby(this->standbyXOSC ? RADIOLIB_LR2021_STANDBY_XOSC : RADIOLIB_LR2021_STANDBY_RC));
 }
 
 int16_t LR2021::standby(uint8_t mode) {
@@ -423,10 +420,11 @@ int16_t LR2021::sleep(bool retainConfig, uint32_t sleepTime) {
 size_t LR2021::getPacketLength(bool update) {
   (void)update;
 
-  // in implicit mode, return the cached value
+  // in implicit or fixed packet length mode, return the cached value
   uint8_t type = RADIOLIB_LR2021_PACKET_TYPE_NONE;
   (void)getPacketType(&type);
-  if((type == RADIOLIB_LR2021_PACKET_TYPE_LORA) && (this->headerType == RADIOLIB_LR2021_LORA_HEADER_IMPLICIT)) {
+  if(((type == RADIOLIB_LR2021_PACKET_TYPE_LORA) && (this->headerType == RADIOLIB_LRXXXX_LORA_HEADER_IMPLICIT)) ||
+     ((type == RADIOLIB_LR2021_PACKET_TYPE_GFSK) && (this->headerType == RADIOLIB_LR2021_GFSK_OOK_PACKET_FORMAT_FIXED))) {
     return(this->implicitLen);
   }
 
@@ -435,16 +433,68 @@ size_t LR2021::getPacketLength(bool update) {
   return((size_t)len);
 }
 
-int16_t LR2021::finishTransmit() {
-  // clear interrupt flags
-  clearIrqState(RADIOLIB_LR2021_IRQ_ALL);
-
-  // set mode to standby to disable transmitter/RF switch
-  return(standby());
-}
-
 int16_t LR2021::startReceive() {
   return(this->startReceive(RADIOLIB_LR2021_RX_TIMEOUT_INF, RADIOLIB_IRQ_RX_DEFAULT_FLAGS, RADIOLIB_IRQ_RX_DEFAULT_MASK, 0));
+}
+
+int16_t LR2021::startReceiveDutyCycle(uint32_t rxPeriod, uint32_t sleepPeriod, RadioLibIrqFlags_t irqFlags, RadioLibIrqFlags_t irqMask) {
+  // datasheet claims time to go to sleep is ~500us, same to wake up, compensate for that with 1 ms + TCXO delay
+  uint32_t transitionTime = this->tcxoDelay + 1000;
+  sleepPeriod -= transitionTime;
+
+  // divide by 30.517 microseconds (RTC period, 1/32.768 kHz)
+  // the datasheet claims the RTC frequency is 32 kHz; however, using that makes the timing inaccurate
+  // so it looks like the actual value is the 32.768 kHz used on the previous LR11xx chips
+  uint32_t rxPeriodRaw = (uint32_t)(((uint64_t)rxPeriod * 34360) >> 20);
+  uint32_t sleepPeriodRaw = (uint32_t)(((uint64_t)sleepPeriod * 34360) >> 20);
+
+  // check 24 bit limit and zero value (likely not intended)
+  if((rxPeriodRaw & 0xFF000000) || (rxPeriodRaw == 0)) {
+    return(RADIOLIB_ERR_INVALID_RX_PERIOD);
+  }
+
+  // this check of the high byte also catches underflow when we subtracted transitionTime
+  if((sleepPeriodRaw & 0xFF000000) || (sleepPeriodRaw == 0)) {
+    return(RADIOLIB_ERR_INVALID_SLEEP_PERIOD);
+  }
+
+  // set up Rx mode
+  RadioModeConfig_t cfg = {
+    .receive = {
+      .timeout = RADIOLIB_LR2021_RX_TIMEOUT_INF,
+      .syncSymbols = 0,
+      .irqFlags = irqFlags,
+      .irqMask = irqMask,
+      .len = 0,
+    }
+  };
+  int16_t state = this->stageMode(RADIOLIB_RADIO_MODE_RX, &cfg);
+  RADIOLIB_ASSERT(state);
+
+  // on LR2021, the second parameter is total period of the cycle, not the sleep duration
+  return(this->setRxDutyCycle(rxPeriodRaw, rxPeriodRaw + sleepPeriodRaw, RADIOLIB_LR2021_RX_DUTY_CYCLE_MODE_RX));
+}
+
+int16_t LR2021::startReceiveDutyCycleAuto(uint16_t senderPreambleLength, uint16_t minSymbols, RadioLibIrqFlags_t irqFlags, RadioLibIrqFlags_t irqMask) {
+  // calculate the sleep and wake periods
+  uint32_t wakePeriod = 0;
+  uint32_t sleepPeriod = 0;
+  DataRate_t dr = {
+    .lora = {
+      .spreadingFactor = this->spreadingFactor,
+      .bandwidth = this->bandwidthHz,
+      .codingRate = this->codingRate,
+    }
+  };
+  int16_t state = calculateRxDutyCycle(senderPreambleLength, this->preambleLengthLoRa, minSymbols, &dr, &wakePeriod, &sleepPeriod);
+  RADIOLIB_ASSERT(state);
+
+  // If our sleep period is shorter than our transition time, just use the standard startReceive
+  if(sleepPeriod < this->tcxoDelay + 1016) {
+    return(startReceive(RADIOLIB_LR2021_RX_TIMEOUT_INF, irqFlags, irqMask));
+  }
+
+  return(startReceiveDutyCycle(wakePeriod, sleepPeriod, irqFlags, irqMask));
 }
 
 int16_t LR2021::readData(uint8_t* data, size_t len) {
@@ -468,12 +518,12 @@ int16_t LR2021::readData(uint8_t* data, size_t len) {
     crcState = RADIOLIB_ERR_CRC_MISMATCH;
   }
 
-  // for LoRa modem and explicit header mode, check also also header valid flag
-  if((modem == RADIOLIB_LR2021_PACKET_TYPE_LORA) &&
-     (this->headerType == RADIOLIB_LR2021_LORA_HEADER_EXPLICIT) && 
-     (!(irq & RADIOLIB_LR2021_IRQ_LORA_HEADER_VALID))) {
-    crcState = RADIOLIB_ERR_LORA_HEADER_DAMAGED;
-  }
+  // // for LoRa modem and explicit header mode, check also also header valid flag
+  // if((modem == RADIOLIB_LR2021_PACKET_TYPE_LORA) &&
+  //    (this->headerType == RADIOLIB_LRXXXX_LORA_HEADER_EXPLICIT) && 
+  //    (!(irq & RADIOLIB_LR2021_IRQ_LORA_HEADER_VALID))) {
+  //   crcState = RADIOLIB_ERR_LORA_HEADER_DAMAGED;
+  // }
 
   // get packet length
   size_t length = getPacketLength();
@@ -515,7 +565,8 @@ int16_t LR2021::startChannelScan() {
       .detPeak = RADIOLIB_LR2021_CAD_PARAM_DEFAULT,
       .detMin = RADIOLIB_LR2021_CAD_PARAM_DEFAULT,
       .exitMode = RADIOLIB_LR2021_CAD_PARAM_DEFAULT,
-      .timeout = 0,
+      .rxTimeout = 0,
+      .rxSymbols = 0,
       .irqFlags = RADIOLIB_IRQ_CAD_DEFAULT_FLAGS,
       .irqMask = RADIOLIB_IRQ_CAD_DEFAULT_MASK,
     },
@@ -523,7 +574,7 @@ int16_t LR2021::startChannelScan() {
   return(this->startChannelScan(cfg));
 }
 
-int16_t LR2021::startChannelScan(const ChannelScanConfig_t &config) {
+int16_t LR2021::startChannelScan(const ChannelScanConfig_t &cfg) {
   // check active modem
   int16_t state = RADIOLIB_ERR_NONE;
   uint8_t modem = RADIOLIB_LR2021_PACKET_TYPE_NONE;
@@ -541,7 +592,7 @@ int16_t LR2021::startChannelScan(const ChannelScanConfig_t &config) {
   this->mod->setRfSwitchState(Module::MODE_RX);
 
   // set DIO pin mapping
-  uint32_t irqFlags = (config.cad.irqFlags == RADIOLIB_IRQ_NOT_SUPPORTED) ? RADIOLIB_LR2021_IRQ_CAD_DETECTED | RADIOLIB_LR2021_IRQ_CAD_DONE : config.cad.irqFlags;
+  uint32_t irqFlags = (cfg.cad.irqFlags == RADIOLIB_IRQ_NOT_SUPPORTED) ? RADIOLIB_LR2021_IRQ_CAD_DETECTED | RADIOLIB_LR2021_IRQ_CAD_DONE : cfg.cad.irqFlags;
   state = setDioIrqConfig(this->irqDioNum, getIrqMapped(irqFlags));
   RADIOLIB_ASSERT(state);
 
@@ -549,8 +600,12 @@ int16_t LR2021::startChannelScan(const ChannelScanConfig_t &config) {
   state = clearIrqState(RADIOLIB_LR2021_IRQ_ALL);
   RADIOLIB_ASSERT(state);
 
+  // set LoRa symbol timeout
+  state = setLoRaSynchTimeout(cfg.cad.rxSymbols);
+  RADIOLIB_ASSERT(state);
+  
   // set mode to CAD
-  return(startCad(config.cad.symNum, config.cad.detPeak, this->fastCad, config.cad.exitMode, config.cad.timeout));
+  return(startCad(cfg.cad.symNum, cfg.cad.detPeak, this->fastCad, cfg.cad.exitMode, cfg.cad.rxTimeout));
 }
 
 int16_t LR2021::getChannelScanResult() {
@@ -591,25 +646,30 @@ int16_t LR2021::clearIrqFlags(uint32_t irq) {
 int16_t LR2021::setModem(ModemType_t modem) {
   switch(modem) {
     case(ModemType_t::RADIOLIB_MODEM_LORA): {
-      return(this->begin());
+      ConfigLoRa_t cfg;
+      return(this->begin(cfg));
     } break;
     case(ModemType_t::RADIOLIB_MODEM_FSK): {
-      return(this->beginGFSK());
+      ConfigFSK_t cfg;
+      return(this->beginGFSK(cfg));
     } break;
     case(ModemType_t::RADIOLIB_MODEM_LRFHSS): {
-      return(this->beginLRFHSS());
+      ConfigLRFHSS_t cfg;
+      return(this->beginLRFHSS(cfg));
     } break;
     default:
       return(RADIOLIB_ERR_WRONG_MODEM);
   }
+  return(RADIOLIB_ERR_WRONG_MODEM);
 }
 
 Module* LR2021::getMod() {
   return(this->mod);
 }
 
-int16_t LR2021::modSetup(float freq, float tcxoVoltage, uint8_t modem) {
-  this->mod->init();
+int16_t LR2021::modSetup(uint32_t freq, uint8_t modem) {
+  int16_t state = this->mod->init();
+  RADIOLIB_ASSERT(state);
   this->mod->hal->pinMode(this->mod->getIrq(), this->mod->hal->GpioModeInput);
   this->mod->hal->pinMode(this->mod->getGpio(), this->mod->hal->GpioModeInput);
   this->mod->spiConfig.cmds[RADIOLIB_MODULE_SPI_COMMAND_READ] = RADIOLIB_LR2021_CMD_READ_REG_MEM_32;
@@ -621,19 +681,21 @@ int16_t LR2021::modSetup(float freq, float tcxoVoltage, uint8_t modem) {
 
   // try to find the chip - this will also reset the module at least once
   if(!this->findChip()) {
-    RADIOLIB_DEBUG_BASIC_PRINTLN("No LR2021 found!");
-    this->mod->term();
+    RADIOLIB_DEBUG_BASIC_PRINTLN("No %s found!", this->chipName());
+    state = this->mod->term();
+    RADIOLIB_ASSERT(state);
     return(RADIOLIB_ERR_CHIP_NOT_FOUND);
   }
-  RADIOLIB_DEBUG_BASIC_PRINTLN("M\tLR2021");
+  RADIOLIB_DEBUG_BASIC_PRINTLN("M\t%s", this->chipName());
 
   // set mode to standby
-  int16_t state = standby();
+  // force the device to use RC oscillator, as XOSC may not be ready yet
+  state = standby(RADIOLIB_LR2021_STANDBY_RC);
   RADIOLIB_ASSERT(state);
 
   // set TCXO control, if requested
-  if(!this->XTAL && tcxoVoltage > 0.0f) {
-    state = setTCXO(tcxoVoltage);
+  if(this->tcxoVoltage != RadioLibTCXOVoltage_t::VoltageNone) {
+    state = setTCXO(this->tcxoVoltage);
     RADIOLIB_ASSERT(state);
   }
 
@@ -641,14 +703,39 @@ int16_t LR2021::modSetup(float freq, float tcxoVoltage, uint8_t modem) {
   state = config(modem);
   RADIOLIB_ASSERT(state);
 
+  // restore RF switch configuration, if it exists
+  uint32_t pins[Module::RFSWITCH_MAX_PINS];
+  const Module::RfSwitchMode_t* table = nullptr;
+  this->mod->getRfSwitchTable(pins, &table);
+  if(table != nullptr) {
+    this->setRfSwitchTable(pins, table);
+  }
+
   state = setFrequency(freq);
   return(state);
 }
 
+const char* LR2021::chipName(void) const {
+  switch(this->chipType) {
+    case(RADIOLIB_LR2021_DEVICE_LR2022):
+      return("LR2022");
+    case(RADIOLIB_LR2021_DEVICE_LR2012):
+      return("LR2012");
+    default:
+      return("LR2021");
+  }
+}
+
+bool LR2021::subGhzOnly(void) const {
+  // the LR2012 has no high-frequency front end at all - no HF PA, no HF LNA, no HF mixer
+  return(this->chipType == RADIOLIB_LR2021_DEVICE_LR2012);
+}
+
 bool LR2021::findChip(void) {
-  // this is the only version mentioned in datasheet
-  const uint8_t expMajor = 0x01;
-  const uint8_t expMinor = 0x18;
+  // the LR2021 reports 1.24, the LR2022 and LR2012 both report 2.0
+  const uint16_t expVersion = (this->chipType == RADIOLIB_LR2021_DEVICE_LR2021) ? RADIOLIB_LR2021_FW_LR2021 : RADIOLIB_LR2021_FW_LR20X2;
+  const uint8_t expMajor = (uint8_t)(expVersion >> 8);
+  const uint8_t expMinor = (uint8_t)(expVersion & 0xFF);
 
   uint8_t i = 0;
   bool flagFound = false;
@@ -662,11 +749,11 @@ bool LR2021::findChip(void) {
     RADIOLIB_ASSERT(state);
 
     if((fwMajor == expMajor) && (fwMinor == expMinor)) {
-      RADIOLIB_DEBUG_BASIC_PRINTLN("Found LR2021");
+      RADIOLIB_DEBUG_BASIC_PRINTLN("Found %s", this->chipName());
       RADIOLIB_DEBUG_BASIC_PRINTLN("Base FW version: %d.%d", (int)fwMajor, (int)fwMinor);
       flagFound = true;
     } else {
-      RADIOLIB_DEBUG_BASIC_PRINTLN("LR2021 not found! (%d of 10 tries) FW version: = %d.%d", (int)fwMajor, (int)fwMinor);
+      RADIOLIB_DEBUG_BASIC_PRINTLN("%s not found! (%d of 10 tries) FW version: = %d.%d", this->chipName(), (int)i, (int)fwMajor, (int)fwMinor);
       RADIOLIB_DEBUG_BASIC_PRINTLN("Expected: %d.%d", (int)expMajor, (int)expMinor);
       this->mod->hal->delay(10);
       i++;
@@ -677,8 +764,8 @@ bool LR2021::findChip(void) {
 }
 
 int16_t LR2021::config(uint8_t modem) {
-  // set Rx/Tx fallback mode to STDBY_RC
-  int16_t state = this->setRxTxFallbackMode(RADIOLIB_LR2021_FALLBACK_MODE_STBY_RC);
+  // set Rx/Tx fallback mode
+  int16_t state = this->setRxTxFallbackMode(this->standbyXOSC ? RADIOLIB_LR2021_FALLBACK_MODE_STBY_XOSC : RADIOLIB_LR2021_FALLBACK_MODE_STBY_RC);
   RADIOLIB_ASSERT(state);
 
   // clear IRQ
@@ -692,7 +779,7 @@ int16_t LR2021::config(uint8_t modem) {
 
   // set the DIO to IRQ
   // DIO5 can only be pull up
-  uint8_t pull = this->irqDioNum == 5 ? RADIOLIB_LR2021_DIO_SLEEP_PULL_UP : RADIOLIB_LR2021_DIO_SLEEP_PULL_NONE;
+  uint8_t pull = this->irqDioNum == 5 ? RADIOLIB_LR2021_DIO_SLEEP_PULL_UP : RADIOLIB_LR2021_DIO_SLEEP_PULL_DOWN;
   state = this->setDioFunction(this->irqDioNum, RADIOLIB_LR2021_DIO_FUNCTION_IRQ, pull);
   RADIOLIB_ASSERT(state);
 
@@ -712,9 +799,8 @@ int16_t LR2021::config(uint8_t modem) {
     getErrors(&errors);
     RADIOLIB_DEBUG_BASIC_PRINTLN("Calibration failed, device errors: 0x%X", errors);
   }
-  #else
-  RADIOLIB_ASSERT(state);
   #endif
+  RADIOLIB_ASSERT(state);
 
   // set modem
   state = this->setPacketType(modem);
@@ -749,10 +835,10 @@ int16_t LR2021::startCad(uint8_t symbolNum, uint8_t detPeak, bool fast, uint8_t 
 
   uint8_t mode = exitMode; 
   if(mode == RADIOLIB_LR2021_CAD_PARAM_DEFAULT) {
-    mode = RADIOLIB_LR2021_CAD_EXIT_MODE_FALLBACK;
+    mode = RADIOLIB_LR2021_LORA_CAD_EXIT_MODE_FALLBACK;
   }
 
-  uint32_t timeout_raw = (float)timeout / 30.52f;
+  uint32_t timeout_raw = (uint32_t)((float)timeout * (1.0f / 30.52f));
 
   // set LoRa CAD parameters
   // preamble only mode is intentionally disabled, as it is unreliable according to the datasheet
@@ -763,6 +849,17 @@ int16_t LR2021::startCad(uint8_t symbolNum, uint8_t detPeak, bool fast, uint8_t 
   return(setLoRaCad());
 }
 
+void LR2021::updatePowerLimits(bool highFreq) {
+  if(highFreq) {
+    this->powerMin = RADIOLIB_LR2021_HF_POUT_MIN;
+    this->powerMax = RADIOLIB_LR2021_HF_POUT_MAX;
+  } else {
+    this->powerMin = RADIOLIB_LR2021_LF_POUT_MIN;
+    this->powerMax = RADIOLIB_LR2021_LF_POUT_MAX;
+  }
+  this->paSteps = this->powerMax - this->powerMin + 1;
+}
+
 RadioLibTime_t LR2021::getTimeOnAir(size_t len) {
   uint8_t type = RADIOLIB_LR2021_PACKET_TYPE_NONE;
   int16_t state = getPacketType(&type);
@@ -771,11 +868,11 @@ RadioLibTime_t LR2021::getTimeOnAir(size_t len) {
   switch(type) {
     // basic modems are supported by the LRxxxx base class
     case(RADIOLIB_LR2021_PACKET_TYPE_LORA):
-      return(LRxxxx::getTimeOnAir(len, ModemType_t::RADIOLIB_MODEM_LORA));
+      return(LRxxxx::getToA(len, ModemType_t::RADIOLIB_MODEM_LORA));
     case(RADIOLIB_LR2021_PACKET_TYPE_GFSK):
-      return(LRxxxx::getTimeOnAir(len, ModemType_t::RADIOLIB_MODEM_FSK));
+      return(LRxxxx::getToA(len, ModemType_t::RADIOLIB_MODEM_FSK));
     case(RADIOLIB_LR2021_PACKET_TYPE_LR_FHSS):
-      return(LRxxxx::getTimeOnAir(len, ModemType_t::RADIOLIB_MODEM_LRFHSS));
+      return(LRxxxx::getToA(len, ModemType_t::RADIOLIB_MODEM_LRFHSS));
     case(RADIOLIB_LR2021_PACKET_TYPE_FLRC): {
       //! \todo [LR2021] Add FLRC to the modems supported in ModemType_t
 
@@ -795,16 +892,16 @@ RadioLibTime_t LR2021::getTimeOnAir(size_t len) {
           break;
         case(RADIOLIB_LR2021_FLRC_CR_3_4):
           n_coded_bits += 6;
-          n_coded_bits_flt = ((float)n_coded_bits*4.0f)/3.0f;
+          n_coded_bits_flt = (float)n_coded_bits*(4.0f/3.0f);
           break;
         case(RADIOLIB_LR2021_FLRC_CR_2_3):
-          n_coded_bits_flt = ((float)n_coded_bits*3.0f)/2.0f;
+          n_coded_bits_flt = (float)n_coded_bits*(3.0f/2.0f);
           break;
       }
       n_coded_bits = n_coded_bits_flt + 0.5f;
 
       // now calculate the real time on air
-      return((float)(n_uncoded_bits + n_coded_bits) / (float)(this->bitRate / 1000.0f));
+      return(((float)(n_uncoded_bits + n_coded_bits) / (float)(this->bitRate)) * 1000000UL);
     } 
   }
 
@@ -834,6 +931,36 @@ int16_t LR2021::getModem(ModemType_t* modem) {
   return(RADIOLIB_ERR_WRONG_MODEM);
 }
 
+int16_t LR2021::getMode(RadioModeType_t* mode) {
+  RADIOLIB_ASSERT_PTR(mode);
+
+  uint8_t stat2 = 0;
+  int16_t state = getStatus(NULL, &stat2, NULL);
+  RADIOLIB_ASSERT(state);
+
+  switch(stat2 & 0b00000111) {
+    case(RADIOLIB_LR2021_STAT_2_MODE_SLEEP):
+      *mode = RADIOLIB_RADIO_MODE_SLEEP;
+      break;
+    case(RADIOLIB_LR2021_STAT_2_MODE_STBY_RC):
+    case(RADIOLIB_LR2021_STAT_2_MODE_STBY_XOSC):
+      *mode = RADIOLIB_RADIO_MODE_STANDBY;
+      break;
+    case(RADIOLIB_LR2021_STAT_2_MODE_RX):
+      *mode = RADIOLIB_RADIO_MODE_RX;
+      break;
+    case(RADIOLIB_LR2021_STAT_2_MODE_TX):
+      *mode = RADIOLIB_RADIO_MODE_TX;
+      break;
+    default:
+      // frequency synthesis, or a value this part does not assign
+      *mode = RADIOLIB_RADIO_MODE_NONE;
+      break;
+  }
+
+  return(RADIOLIB_ERR_NONE);
+}
+
 int16_t LR2021::stageMode(RadioModeType_t mode, RadioModeConfig_t* cfg) {
   int16_t state;
 
@@ -848,6 +975,14 @@ int16_t LR2021::stageMode(RadioModeType_t mode, RadioModeConfig_t* cfg) {
         (modem != RADIOLIB_LR2021_PACKET_TYPE_FLRC) && 
         (modem != RADIOLIB_LR2021_PACKET_TYPE_OOK)) {
         return(RADIOLIB_ERR_WRONG_MODEM);
+      }
+
+      // in implicit LoRa header mode, use the provided length if it is nonzero
+      // otherwise we trust the user has previously set the payload length manually
+      if((this->headerType == RADIOLIB_LRXXXX_LORA_HEADER_IMPLICIT) && 
+        (modem == RADIOLIB_LR2021_PACKET_TYPE_LORA) && 
+        (cfg->receive.len != 0)) {
+        this->implicitLen = cfg->receive.len;
       }
       
       // set the correct Rx path
@@ -865,11 +1000,34 @@ int16_t LR2021::stageMode(RadioModeType_t mode, RadioModeConfig_t* cfg) {
       state = clearIrqState(RADIOLIB_LR2021_IRQ_ALL);
       RADIOLIB_ASSERT(state);
 
-      // set implicit mode and expected len if applicable
-      if((this->headerType == RADIOLIB_LR2021_LORA_HEADER_IMPLICIT) && (modem == RADIOLIB_LR2021_PACKET_TYPE_LORA)) {
-        state = setLoRaPacketParams(this->preambleLengthLoRa, this->headerType, this->implicitLen, this->crcTypeLoRa, this->invertIQEnabled);
+      // restore maximum allowed received packet length (may have been changed by previous Tx)
+      if(modem == RADIOLIB_LR2021_PACKET_TYPE_LORA) {
+        state = setLoRaPacketParams(this->preambleLengthLoRa, this->headerType,
+          (this->headerType == RADIOLIB_LRXXXX_LORA_HEADER_IMPLICIT) ? this->implicitLen : RADIOLIB_LR2021_MAX_PACKET_LENGTH,
+          this->crcTypeLoRa, this->invertIQEnabled);
         RADIOLIB_ASSERT(state);
+
+        state = setLoRaSynchTimeout(cfg->receive.syncSymbols);
+
+      } else if(modem == RADIOLIB_LR2021_PACKET_TYPE_GFSK) {
+        state = setGfskPacketParams(this->preambleLengthGFSK, this->preambleDetLength, false, false, this->addrComp, this->packetType,
+          (this->packetType == RADIOLIB_LR2021_GFSK_OOK_PACKET_FORMAT_FIXED) ? this->implicitLen : RADIOLIB_LR2021_MAX_PACKET_LENGTH, 
+          this->crcTypeGFSK, this->whitening);
+
+      } else if(modem == RADIOLIB_LR2021_PACKET_TYPE_OOK) {
+        state = setOokPacketParams(this->preambleLengthGFSK, this->addrComp, this->packetType,
+          (this->packetType == RADIOLIB_LR2021_GFSK_OOK_PACKET_FORMAT_FIXED) ? this->implicitLen : RADIOLIB_LR2021_MAX_PACKET_LENGTH,
+          this->crcTypeGFSK, this->whitening);
+
+      } else if(modem == RADIOLIB_LR2021_PACKET_TYPE_FLRC) {
+        state = setFlrcPacketParams(this->preambleLengthGFSK, this->syncWordLength, 1, 0x01, this->packetType == RADIOLIB_LR2021_GFSK_OOK_PACKET_FORMAT_FIXED, this->crcLenGFSK,
+          (this->packetType == RADIOLIB_LR2021_GFSK_OOK_PACKET_FORMAT_FIXED) ? this->implicitLen : RADIOLIB_LR2021_MAX_PACKET_LENGTH);
+      
+      } else {
+        return(RADIOLIB_ERR_WRONG_MODEM);
       }
+      
+      RADIOLIB_ASSERT(state);
 
       // if max(uint32_t) is used, revert to RxContinuous
       if(cfg->receive.timeout == 0xFFFFFFFF) {
@@ -903,7 +1061,7 @@ int16_t LR2021::stageMode(RadioModeType_t mode, RadioModeConfig_t* cfg) {
       } else if(modem == RADIOLIB_LR2021_PACKET_TYPE_FLRC) {
         state = setFlrcPacketParams(this->preambleLengthGFSK, this->syncWordLength, 1, 0x01, this->packetType == RADIOLIB_LR2021_GFSK_OOK_PACKET_FORMAT_FIXED, this->crcLenGFSK, cfg->transmit.len);
       
-      } else {
+      } else if(modem != RADIOLIB_LR2021_PACKET_TYPE_LR_FHSS) {
         return(RADIOLIB_ERR_WRONG_MODEM);
       }
 
@@ -914,13 +1072,19 @@ int16_t LR2021::stageMode(RadioModeType_t mode, RadioModeConfig_t* cfg) {
       RADIOLIB_ASSERT(state);
 
       if(modem == RADIOLIB_LR2021_PACKET_TYPE_LR_FHSS) {
+        // an LR-FHSS frame is built from the payload in this step, so it cannot be written ahead
+        if(cfg->transmit.data == NULL) {
+          return(RADIOLIB_ERR_UNSUPPORTED);
+        }
+
         // in LR-FHSS mode, the packet is built by the device
         //! \todo [LR2021] add configurable LR-FHSS device offset
         state = LRxxxx::lrFhssBuildFrame(RADIOLIB_LR2021_CMD_LR_FHSS_BUILD_FRAME, this->lrFhssHdrCount, this->lrFhssCr, this->lrFhssGrid, true, this->lrFhssBw, this->lrFhssHopSeq, 0, cfg->transmit.data, cfg->transmit.len);
         RADIOLIB_ASSERT(state);
 
-      } else {
-        // write packet to buffer
+      } else if(cfg->transmit.data != NULL) {
+        // write packet to buffer - unless the caller already did that with writeTxBuffer,
+        // which it signals by leaving the payload pointer empty
         state = writeRadioTxFifo(cfg->transmit.data, cfg->transmit.len);
         RADIOLIB_ASSERT(state);
 
@@ -937,6 +1101,25 @@ int16_t LR2021::stageMode(RadioModeType_t mode, RadioModeConfig_t* cfg) {
 
   this->stagedMode = mode;
   return(state);
+}
+
+int16_t LR2021::writeTxBuffer(const uint8_t* data, size_t len) {
+  if(data == NULL) {
+    return(RADIOLIB_ERR_NULL_POINTER);
+  }
+  if(len > RADIOLIB_LR2021_MAX_PACKET_LENGTH) {
+    return(RADIOLIB_ERR_PACKET_TOO_LONG);
+  }
+
+  // the transmit FIFO appends, so anything left in it has to go first
+  int16_t state = clearTxFifo();
+  RADIOLIB_ASSERT(state);
+
+  return(writeRadioTxFifo(data, len));
+}
+
+int16_t LR2021::clearTxBuffer() {
+  return(clearTxFifo());
 }
 
 int16_t LR2021::launchMode() {
@@ -976,7 +1159,7 @@ float LR2021::getVoltage(uint8_t bits) {
     return(0);
   }
   
-  return((float)val / 1000.0f);
+  return((float)val * (1.0f / 1000.0f));
 }
 
 float LR2021::getTemperature(uint8_t source, uint8_t bits) {
@@ -1018,6 +1201,8 @@ float LR2021::getRSSI(bool packet, bool skipReceive) {
     state = this->getGfskPacketStatus(NULL, &rssi, NULL, NULL, NULL, NULL);
   } else if(modem == RADIOLIB_LR2021_PACKET_TYPE_OOK) {
     state = this->getOokPacketStatus(NULL, NULL, &rssi, NULL, NULL, NULL);
+  } else if (modem == RADIOLIB_LR2021_PACKET_TYPE_FLRC) {
+    state = this->getFlrcPacketStatus(NULL, &rssi, NULL, NULL, NULL);
   } else {
     return(0);
   }
@@ -1034,7 +1219,23 @@ float LR2021::getSNR() {
   if(modem != RADIOLIB_LR2021_PACKET_TYPE_LORA) { return(0); }
   state = this->getLoRaPacketStatus(NULL, NULL, NULL, &snr, NULL, NULL);
   if(state != RADIOLIB_ERR_NONE) { return(0); }
-  return(snr);  
+  return(snr);
+}
+
+int32_t LR2021::getFrequencyError() {
+  int32_t freqErr;
+  uint8_t modem = RADIOLIB_LR2021_PACKET_TYPE_NONE;
+  int16_t state = this->getPacketType(&modem);
+  if(state != RADIOLIB_ERR_NONE) { return(0); }
+  if(modem == RADIOLIB_LR2021_PACKET_TYPE_LORA) {
+    state = this->getLoRaPacketStatus(NULL, NULL, NULL, NULL, NULL, NULL, NULL, &freqErr);
+  } else if(modem == RADIOLIB_LR2021_PACKET_TYPE_FLRC) {
+    state = this->getFlrcPacketStatus(NULL, NULL, NULL, NULL, &freqErr);
+  } else {
+    state = RADIOLIB_ERR_WRONG_MODEM;
+  }
+  if(state != RADIOLIB_ERR_NONE) { return(0); }
+  return(freqErr);
 }
 
 uint8_t LR2021::randomByte() {
@@ -1044,6 +1245,11 @@ uint8_t LR2021::randomByte() {
 }
 
 int16_t LR2021::getLoRaRxHeaderInfo(uint8_t* cr, bool* hasCRC){
+  // check if in explicit header mode, as LR11x0, SX126x, SX127x and SX128x do
+  if(this->headerType == RADIOLIB_LRXXXX_LORA_HEADER_IMPLICIT) {
+    return(RADIOLIB_ERR_WRONG_MODEM);
+  }
+
   return(this->getLoRaPacketStatus(cr, hasCRC, NULL, NULL, NULL, NULL));
 }
 

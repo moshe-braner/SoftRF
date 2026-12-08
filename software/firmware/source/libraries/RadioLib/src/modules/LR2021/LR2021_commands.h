@@ -52,7 +52,10 @@
 #define RADIOLIB_LR2021_CMD_CONFIG_LF_CLOCK                     (0x0118)
 #define RADIOLIB_LR2021_CMD_CONFIG_CLK_OUTPUTS                  (0x0119)
 #define RADIOLIB_LR2021_CMD_SET_TCXO_MODE                       (0x0120)
+#define RADIOLIB_LR2021_CMD_ACTIVATE_PRAM                       (0x012D)
 #define RADIOLIB_LR2021_CMD_SET_XOSC_CP_TRIM                    (0x0131)
+#define RADIOLIB_LR2021_CMD_SET_TEMP_COMP_CFG                   (0x0132)
+#define RADIOLIB_LR2021_CMD_SET_NTC_PARAMS                      (0x0133)
 #define RADIOLIB_LR2021_CMD_SET_RF_FREQUENCY                    (0x0200)
 #define RADIOLIB_LR2021_CMD_SET_RX_PATH                         (0x0201)
 #define RADIOLIB_LR2021_CMD_GET_RSSI_INST                       (0x020B)
@@ -106,6 +109,7 @@
 #define RADIOLIB_LR2021_CMD_GET_WISUN_RX_STATS                  (0x0272)
 #define RADIOLIB_LR2021_CMD_GET_WISUN_PACKET_STATUS             (0x0273)
 #define RADIOLIB_LR2021_CMD_SET_WISUN_PACKET_LEN                (0x0274)
+#define RADIOLIB_LR2021_CMD_SET_SOURCE2                         (0x0290)
 #define RADIOLIB_LR2021_CMD_SET_ZWAVE_PARAMS                    (0x0297)
 #define RADIOLIB_LR2021_CMD_SET_ZWAVE_HOME_ID_FILTERING         (0x0298)
 #define RADIOLIB_LR2021_CMD_GET_ZWAVE_RX_STATS                  (0x0299)
@@ -143,6 +147,14 @@
 #define RADIOLIB_LR2021_CMD_SET_OOK_DETECTOR                    (0x0288)
 #define RADIOLIB_LR2021_CMD_SET_OOK_WHITENING_PARAMS            (0x0289)
 #define RADIOLIB_LR2021_CMD_SET_TX_TEST_MODE                    (0x020E)
+
+// RADIOLIB_LR2021_CMD_GET_STATUS                                                   MSB   LSB   DESCRIPTION
+#define RADIOLIB_LR2021_STAT_2_MODE_SLEEP                       (0x00UL << 0)   //  2     0     chip mode: sleep
+#define RADIOLIB_LR2021_STAT_2_MODE_STBY_RC                     (0x01UL << 0)   //  2     0                standby with RC oscillator
+#define RADIOLIB_LR2021_STAT_2_MODE_STBY_XOSC                   (0x02UL << 0)   //  2     0                standby with external oscillator
+#define RADIOLIB_LR2021_STAT_2_MODE_FS                          (0x03UL << 0)   //  2     0                frequency synthesis
+#define RADIOLIB_LR2021_STAT_2_MODE_RX                          (0x04UL << 0)   //  2     0                receive
+#define RADIOLIB_LR2021_STAT_2_MODE_TX                          (0x05UL << 0)   //  2     0                transmit
 
 // RADIOLIB_LR2021_CMD_SET_DIO_IRQ_CONFIG
 #define RADIOLIB_LR2021_IRQ_RX_FIFO                             (0x01UL << 0)   //  31    0     interrupt: Rx FIFO threshold reached
@@ -237,8 +249,8 @@
 // RADIOLIB_LR2021_CMD_CALIB_FRONT_END
 #define RADIOLIB_LR2021_CALIBRATE_FE_LF_PATH                    (0x00UL << 15)  // 15    15     calibration path: low-frequency
 #define RADIOLIB_LR2021_CALIBRATE_FE_HF_PATH                    (0x01UL << 15)  // 15    15                       high-frequency
-#define RADIOLIB_LR2021_CAL_IMG_FREQ_TRIG_MHZ                   (20.0f)
-#define RADIOLIB_LR2021_LF_CUTOFF_FREQ                          (1500.0f)
+#define RADIOLIB_LR2021_CAL_IMG_FREQ_TRIG_MHZ                   (RADIOLIB_UNIT_MEGA(20))
+#define RADIOLIB_LR2021_LF_CUTOFF_FREQ                          (RADIOLIB_UNIT_MEGA(1500))
 
 // RADIOLIB_LR2021_CMD_GET_V_BAT
 #define RADIOLIB_LR2021_VBAT_FORMAT_RAW                         (0x00UL << 3)   //  3     3     readout format: raw
@@ -315,6 +327,12 @@
 #define RADIOLIB_LR2021_LF_CLOCK_INTERNAL_RC                    (0x00UL << 0)   //  7     0     low-frequency source: internal 32 kHz RC oscillator
 #define RADIOLIB_LR2021_LF_CLOCK_EXTERNAL                       (0x02UL << 0)   //  7     0                           external 32.768 kHz signal on DIO11
 
+// RADIOLIB_LR2021_CMD_SET_TEMP_COMP_CFG
+#define RADIOLIB_LR2021_TEMP_COMP_DISABLED                      (0x00UL << 0)   //  1     0     crystal temperature compensation: disabled
+#define RADIOLIB_LR2021_TEMP_COMP_RELATIVE                      (0x01UL << 0)   //  1     0                                       relative (packet start to end)
+#define RADIOLIB_LR2021_TEMP_COMP_ABSOLUTE                      (0x02UL << 0)   //  1     0                                       absolute
+#define RADIOLIB_LR2021_TEMP_COMP_NTC_ENABLED                   (0x01UL << 2)   //  2     2     external NTC sensor: enabled
+
 // RADIOLIB_LR2021_CMD_SET_RX_PATH
 #define RADIOLIB_LR2021_RX_PATH_LF                              (0x00UL << 0)   //  7     0     Rx path: low-frequency
 #define RADIOLIB_LR2021_RX_PATH_HF                              (0x01UL << 0)   //  7     0              high-frequency
@@ -334,6 +352,8 @@
 #define RADIOLIB_LR2021_TIMESTAMP_SOURCE_HEADER                 (0x04UL << 0)   //  3     0                       LoRa header
 
 // RADIOLIB_LR2021_CMD_SET_CAD_PARAMS
+// NOTE: these are the exit modes of the RSSI-based CAD (all activity other than LoRa).
+//       LoRa CAD uses a different encoding - see RADIOLIB_LR2021_LORA_CAD_EXIT_MODE_* below.
 #define RADIOLIB_LR2021_CAD_EXIT_MODE_FALLBACK                  (0x00UL << 0)   //  1     0     CAD exit mode: the configured fallback mode
 #define RADIOLIB_LR2021_CAD_EXIT_MODE_TX                        (0x01UL << 0)   //  1     0                    Tx
 #define RADIOLIB_LR2021_CAD_EXIT_MODE_RX                        (0x02UL << 0)   //  1     0                    Rx
@@ -344,8 +364,9 @@
 #define RADIOLIB_LR2021_PA_HIGH_POWER                           (0x01UL << 0)   //  1     0                high-power
 
 // RADIOLIB_LR2021_CMD_SET_PA_CONFIG
+#define RADIOLIB_LR2021_PA_TABLE_LEN                            (32)
 #define RADIOLIB_LR2021_PA_LF_MODE_FSM                          (0x00UL << 0)   //  1     0     PA LF mode: full single-ended mode
-#define RADIOLIB_LR2021_PA_LF_DUTY_CYCLE_UNUSED                 (0x06UL << 4)   //  7     4     PA LF duty cycle: PA not used
+#define RADIOLIB_LR2021_PA_LF_DUTY_CYCLE_UNUSED                 (0x06UL << 0)   //  7     4     PA LF duty cycle: PA not used
 #define RADIOLIB_LR2021_PA_LF_SLICES_UNUSED                     (0x07UL << 0)   //  3     0     PA LF slices: PA not used
 #define RADIOLIB_LR2021_PA_HF_DUTY_CYCLE_UNUSED                 (0x10UL << 0)   //  4     0     PA HF duty cycle: PA not used
 
@@ -366,6 +387,10 @@
 #define RADIOLIB_LR2021_PACKET_TYPE_NONE                        (0xFFUL << 0)   //  2     0                  none
 
 // RADIOLIB_LR2021_CMD_SET_LORA_MODULATION_PARAMS
+#define RADIOLIB_LR2021_LORA_BW_8                               (0x00UL << 0)   //  3     0
+#define RADIOLIB_LR2021_LORA_BW_10                              (0x08UL << 0)   //  3     0
+#define RADIOLIB_LR2021_LORA_BW_16                              (0x01UL << 0)   //  3     0
+#define RADIOLIB_LR2021_LORA_BW_21                              (0x09UL << 0)   //  3     0
 #define RADIOLIB_LR2021_LORA_BW_31                              (0x02UL << 0)   //  3     0     LoRa bandwidth: 31.25 kHz
 #define RADIOLIB_LR2021_LORA_BW_41                              (0x0AUL << 0)   //  3     0                     41.67 kHz
 #define RADIOLIB_LR2021_LORA_BW_83                              (0x0BUL << 0)   //  3     0                     83.34 kHz
@@ -384,15 +409,13 @@
 #define RADIOLIB_LR2021_LORA_CR_4_8                             (0x04UL << 0)   //  3     0                       4/8
 #define RADIOLIB_LR2021_LORA_CR_4_5_LI                          (0x05UL << 0)   //  3     0                       4/5 long interleaver
 #define RADIOLIB_LR2021_LORA_CR_4_6_LI                          (0x06UL << 0)   //  3     0                       4/6 long interleaver
-#define RADIOLIB_LR2021_LORA_CR_4_7_LI                          (0x07UL << 0)   //  3     0                       4/7 long interleaver
+#define RADIOLIB_LR2021_LORA_CR_4_8_LI                          (0x07UL << 0)   //  3     0                       4/8 long interleaver
+#define RADIOLIB_LR2021_LORA_CR_4_6_LI_CONV                     (0x08UL << 0)   //  3     0                       4/6 long interleaver, convolutional
+#define RADIOLIB_LR2021_LORA_CR_4_8_LI_CONV                     (0x09UL << 0)   //  3     0                       4/8 long interleaver, convolutional
 #define RADIOLIB_LR2021_LORA_LDRO_DISABLED                      (0x00UL << 0)   //  1     0     LDRO/PPM configuration: disabled
 #define RADIOLIB_LR2021_LORA_LDRO_ENABLED                       (0x01UL << 0)   //  1     0                             enabled
 
 // RADIOLIB_LR2021_CMD_SET_LORA_PACKET_PARAMS
-#define RADIOLIB_LR2021_LORA_HEADER_EXPLICIT                    (0x00UL << 2)   //  2     2     LoRa header mode: explicit
-#define RADIOLIB_LR2021_LORA_HEADER_IMPLICIT                    (0x01UL << 2)   //  2     2                       implicit
-#define RADIOLIB_LR2021_LORA_CRC_DISABLED                       (0x00UL << 1)   //  1     1     LoRa CRC: disabled
-#define RADIOLIB_LR2021_LORA_CRC_ENABLED                        (0x01UL << 1)   //  1     1               enabled
 #define RADIOLIB_LR2021_LORA_IQ_STANDARD                        (0x00UL << 0)   //  0     0     LoRa IQ: standard
 #define RADIOLIB_LR2021_LORA_IQ_INVERTED                        (0x01UL << 0)   //  0     0              inverted
 
@@ -407,6 +430,10 @@
 // RADIOLIB_LR2021_CMD_SET_LORA_CAD_PARAMS
 #define RADIOLIB_LR2021_LORA_CAD_PNR_DELTA_STANDARD             (0x00UL << 0)   //  7     0     LoRa CAD speed: normal
 #define RADIOLIB_LR2021_LORA_CAD_PNR_DELTA_FAST                 (0x08UL << 0)   //  7     0                     fast CAD
+// NOTE: LoRa CAD has its own exit mode encoding, which is NOT the same as the RSSI-based CAD above.
+#define RADIOLIB_LR2021_LORA_CAD_EXIT_MODE_FALLBACK             (0x00UL << 0)   //  7     0     LoRa CAD exit mode: the configured fallback mode (CAD_ONLY)
+#define RADIOLIB_LR2021_LORA_CAD_EXIT_MODE_RX                   (0x01UL << 0)   //  7     0                         Rx if activity detected (CAD_RX)
+#define RADIOLIB_LR2021_LORA_CAD_EXIT_MODE_LBT                  (0x10UL << 0)   //  7     0                         Tx if no activity detected (CAD_LBT)
 
 // RADIOLIB_LR2021_CMD_SET_LORA_HOPPING
 #define RADIOLIB_LR2021_LORA_HOPPING_DISABLED                   (0x00UL << 6)   //  7     6     LoRa intra-packet hopping: disabled
