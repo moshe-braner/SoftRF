@@ -17,70 +17,43 @@ void SX126x::clearDio1Action() {
   this->mod->hal->detachInterrupt(this->mod->hal->pinToInterrupt(this->mod->getIrq()));
 }
 
-void SX126x::setPacketReceivedAction(void (*func)(void)) {
-  this->setDio1Action(func);
-}
+int16_t SX126x::setBandwidth(uint32_t bw) {
+  RADIOLIB_CHECK_RANGE(bw, 7800, RADIOLIB_UNIT_KILO(500), RADIOLIB_ERR_INVALID_BANDWIDTH);
 
-void SX126x::clearPacketReceivedAction() {
-  this->clearDio1Action();
-}
-
-void SX126x::setPacketSentAction(void (*func)(void)) {
-  this->setDio1Action(func);
-}
-
-void SX126x::clearPacketSentAction() {
-  this->clearDio1Action();
-}
-
-void SX126x::setChannelScanAction(void (*func)(void)) {
-  this->setDio1Action(func);
-}
-
-void SX126x::clearChannelScanAction() {
-  this->clearDio1Action();
-}
-
-int16_t SX126x::setBandwidth(float bw) {
   // check active modem
   if(getPacketType() != RADIOLIB_SX126X_PACKET_TYPE_LORA) {
     return(RADIOLIB_ERR_WRONG_MODEM);
   }
 
-  // ensure byte conversion doesn't overflow
-  RADIOLIB_CHECK_RANGE(bw, 0.0f, 510.0f, RADIOLIB_ERR_INVALID_BANDWIDTH);
-
-  // check allowed bandwidth values
-  uint8_t bw_div2 = bw / 2 + 0.01f;
-  switch (bw_div2)  {
-    case 3: // 7.8:
+  switch(bw)  {
+    case(7800):
       this->bandwidth = RADIOLIB_SX126X_LORA_BW_7_8;
       break;
-    case 5: // 10.4:
+    case(10400):
       this->bandwidth = RADIOLIB_SX126X_LORA_BW_10_4;
       break;
-    case 7: // 15.6:
+    case(15600):
       this->bandwidth = RADIOLIB_SX126X_LORA_BW_15_6;
       break;
-    case 10: // 20.8:
+    case(20800):
       this->bandwidth = RADIOLIB_SX126X_LORA_BW_20_8;
       break;
-    case 15: // 31.25:
+    case(31250):
       this->bandwidth = RADIOLIB_SX126X_LORA_BW_31_25;
       break;
-    case 20: // 41.7:
+    case(41700):
       this->bandwidth = RADIOLIB_SX126X_LORA_BW_41_7;
       break;
-    case 31: // 62.5:
+    case(62500):
       this->bandwidth = RADIOLIB_SX126X_LORA_BW_62_5;
       break;
-    case 62: // 125.0:
+    case(RADIOLIB_UNIT_KILO(125)):
       this->bandwidth = RADIOLIB_SX126X_LORA_BW_125_0;
       break;
-    case 125: // 250.0
+    case(RADIOLIB_UNIT_KILO(250)):
       this->bandwidth = RADIOLIB_SX126X_LORA_BW_250_0;
       break;
-    case 250: // 500.0
+    case(RADIOLIB_UNIT_KILO(500)):
       this->bandwidth = RADIOLIB_SX126X_LORA_BW_500_0;
       break;
     default:
@@ -88,17 +61,17 @@ int16_t SX126x::setBandwidth(float bw) {
   }
 
   // update modulation parameters
-  this->bandwidthKhz = bw;
+  this->bandwidthHz = bw;
   return(setModulationParams(this->spreadingFactor, this->bandwidth, this->codingRate, this->ldrOptimize));
 }
 
 int16_t SX126x::setSpreadingFactor(uint8_t sf) {
+  RADIOLIB_CHECK_RANGE(sf, 5, 12, RADIOLIB_ERR_INVALID_SPREADING_FACTOR);
+
   // check active modem
   if(getPacketType() != RADIOLIB_SX126X_PACKET_TYPE_LORA) {
     return(RADIOLIB_ERR_WRONG_MODEM);
   }
-
-  RADIOLIB_CHECK_RANGE(sf, 5, 12, RADIOLIB_ERR_INVALID_SPREADING_FACTOR);
 
   // update modulation parameters
   this->spreadingFactor = sf;
@@ -106,12 +79,12 @@ int16_t SX126x::setSpreadingFactor(uint8_t sf) {
 }
 
 int16_t SX126x::setCodingRate(uint8_t cr, bool longInterleave) {
+  RADIOLIB_CHECK_RANGE(cr, 4, 8, RADIOLIB_ERR_INVALID_CODING_RATE);
+
   // check active modem
   if(getPacketType() != RADIOLIB_SX126X_PACKET_TYPE_LORA) {
     return(RADIOLIB_ERR_WRONG_MODEM);
   }
-
-  RADIOLIB_CHECK_RANGE(cr, 4, 8, RADIOLIB_ERR_INVALID_CODING_RATE);
 
   if(longInterleave) {
     switch(cr) {
@@ -169,7 +142,7 @@ float SX126x::getCurrentLimit() {
   return((float)ocp * 2.5f);
 }
 
-int16_t SX126x::setPreambleLength(size_t preambleLength) {
+int16_t SX126x::setPreambleLength(size_t preambleLength, size_t preambleDetLength) {
   uint8_t modem = getPacketType();
   if(modem == RADIOLIB_SX126X_PACKET_TYPE_LORA) {
     this->preambleLengthLoRa = preambleLength;
@@ -179,130 +152,78 @@ int16_t SX126x::setPreambleLength(size_t preambleLength) {
     // maximum preamble detector length is limited by sync word length
     // for details, see the note in SX1261 datasheet, Rev 2.1, section 6.2.2.1, page 45
     uint8_t maxDetLen = RADIOLIB_MIN(this->syncWordLength, this->preambleLengthFSK);
-    this->preambleDetLength = maxDetLen >= 32 ? RADIOLIB_SX126X_GFSK_PREAMBLE_DETECT_32 :
-                              maxDetLen >= 24 ? RADIOLIB_SX126X_GFSK_PREAMBLE_DETECT_24 :
-                              maxDetLen >= 16 ? RADIOLIB_SX126X_GFSK_PREAMBLE_DETECT_16 :
-                              maxDetLen >   0 ? RADIOLIB_SX126X_GFSK_PREAMBLE_DETECT_8 :
-                              RADIOLIB_SX126X_GFSK_PREAMBLE_DETECT_OFF;
-    return(setPacketParamsFSK(this->preambleLengthFSK, this->preambleDetLength, this->crcTypeFSK, this->syncWordLength, RADIOLIB_SX126X_GFSK_ADDRESS_FILT_OFF, this->whitening, this->packetType));
+    this->preambleDetLength = RADIOLIB_MIN(maxDetLen, preambleDetLength);
+
+    // if no value is specified for preambleDetLength, use the value best corresponding to preambleLength
+    if(preambleDetLength == 0xFFFFFFFF) {
+      this->preambleDetLength = maxDetLen >= 32 ? RADIOLIB_SX126X_GFSK_PREAMBLE_DETECT_32 :
+                                maxDetLen >= 24 ? RADIOLIB_SX126X_GFSK_PREAMBLE_DETECT_24 :
+                                maxDetLen >= 16 ? RADIOLIB_SX126X_GFSK_PREAMBLE_DETECT_16 :
+                                maxDetLen >   0 ? RADIOLIB_SX126X_GFSK_PREAMBLE_DETECT_8 :
+                                RADIOLIB_SX126X_GFSK_PREAMBLE_DETECT_OFF;
+    }
+    return(setPacketParamsFSK(this->preambleLengthFSK, this->preambleDetLength, this->crcTypeFSK, this->syncWordLength, RADIOLIB_SX126X_GFSK_ADDRESS_FILT_OFF, this->whitening,
+      this->packetType, (this->packetType == RADIOLIB_SX126X_GFSK_PACKET_FIXED) ? this->implicitLen : RADIOLIB_SX126X_MAX_PACKET_LENGTH));
   }
 
   return(RADIOLIB_ERR_UNKNOWN);
 }
 
-int16_t SX126x::setFrequencyDeviation(float freqDev) {
+int16_t SX126x::setFrequencyDeviation(uint32_t freqDev) {
   // check active modem
   if(getPacketType() != RADIOLIB_SX126X_PACKET_TYPE_GFSK) {
     return(RADIOLIB_ERR_WRONG_MODEM);
   }
 
   // set frequency deviation to lowest available setting (required for digimodes)
-  float newFreqDev = freqDev;
-  if(freqDev < 0.0f) {
-    newFreqDev = 0.6f;
-  }
-
-  RADIOLIB_CHECK_RANGE(newFreqDev, 0.6f, 200.0f, RADIOLIB_ERR_INVALID_FREQUENCY_DEVIATION);
+  uint32_t newFreqDev = freqDev ? freqDev : 600;
+  RADIOLIB_CHECK_RANGE(newFreqDev, 600, RADIOLIB_UNIT_KILO(500), RADIOLIB_ERR_INVALID_FREQUENCY_DEVIATION);
 
   // calculate raw frequency deviation value
-  uint32_t freqDevRaw = (uint32_t)(((newFreqDev * 1000.0f) * (float)((uint32_t)(1) << 25)) / (RADIOLIB_SX126X_CRYSTAL_FREQ * 1000000.0f));
+  uint32_t freqDevRaw = (uint32_t)(((uint64_t)newFreqDev * (1UL << 25)) / (RADIOLIB_UNIT_MEGA(RADIOLIB_SX126X_CRYSTAL_FREQ)));
 
   // check modulation parameters
   this->frequencyDev = freqDevRaw;
 
   // update modulation parameters
-  return(setModulationParamsFSK(this->bitRate, this->pulseShape, this->rxBandwidth, this->frequencyDev));
+  return(setModulationParamsFSK(this->bitRateRaw, this->pulseShape, this->rxBandwidth, this->frequencyDev));
 }
 
-int16_t SX126x::setBitRate(float br) {
-  // check active modem
+int16_t SX126x::setBitRate(uint32_t br) {
+  // check active modem and valid range
+  uint32_t brRaw;
   uint8_t modem = getPacketType();
-  if((modem != RADIOLIB_SX126X_PACKET_TYPE_GFSK) &&
-     (modem != RADIOLIB_SX126X_PACKET_TYPE_LR_FHSS) &&
-     (modem != RADIOLIB_SX126X_PACKET_TYPE_BPSK)) {
-    return(RADIOLIB_ERR_WRONG_MODEM);
-  }
-
   if(modem == RADIOLIB_SX126X_PACKET_TYPE_LR_FHSS) {
     // at the moment only the very specific 488.28125 bps rate is supported
-    RADIOLIB_CHECK_RANGE(br, 0.488f, 0.489f, RADIOLIB_ERR_INVALID_BIT_RATE);
+    if(br != 488) { return(RADIOLIB_ERR_INVALID_BIT_RATE); }
+    brRaw = RADIOLIB_SX126X_LR_FHSS_BIT_RATE_RAW;
   } else if(modem == RADIOLIB_SX126X_PACKET_TYPE_BPSK) {
     // this should be just either 100 or 600 bps, not the range
     // but the BPSK support is so experimental it probably does not matter
-    RADIOLIB_CHECK_RANGE(br, 0.1f, 0.6f, RADIOLIB_ERR_INVALID_BIT_RATE);
+    RADIOLIB_CHECK_RANGE(br, 100, 600, RADIOLIB_ERR_INVALID_BIT_RATE);
+    brRaw = RADIOLIB_SX126X_BIT_RATE_RAW(br);
+  } else if(modem == RADIOLIB_SX126X_PACKET_TYPE_GFSK) {
+    RADIOLIB_CHECK_RANGE(br, 600, RADIOLIB_UNIT_KILO(300), RADIOLIB_ERR_INVALID_BIT_RATE);
+    brRaw = RADIOLIB_SX126X_BIT_RATE_RAW(br);
+  } else {
+    return(RADIOLIB_ERR_WRONG_MODEM);
   }
 
-  // calculate raw bit rate value
-  uint32_t brRaw = (uint32_t)((RADIOLIB_SX126X_CRYSTAL_FREQ * 1000000.0f * 32.0f) / (br * 1000.0f));
-
   // check modulation parameters
-  this->bitRate = brRaw;
+  this->bitRateRaw = brRaw;
 
   // update modulation parameters
   int16_t state = RADIOLIB_ERR_UNKNOWN;
   if(modem == RADIOLIB_SX126X_PACKET_TYPE_BPSK) {
-    state = setModulationParamsBPSK(this->bitRate);
+    state = setModulationParamsBPSK(this->bitRateRaw);
   } else {
-    state = setModulationParamsFSK(this->bitRate, this->pulseShape, this->rxBandwidth, this->frequencyDev);
+    state = setModulationParamsFSK(this->bitRateRaw, this->pulseShape, this->rxBandwidth, this->frequencyDev);
   }
   RADIOLIB_ASSERT(state);
 
   // apply workaround or reset it, as needed
   return(fixGFSK());
 }
-
-int16_t SX126x::setDataRate(DataRate_t dr, ModemType_t modem) {
-  // get the current modem
-  ModemType_t currentModem;
-  int16_t state = this->getModem(&currentModem);
-  RADIOLIB_ASSERT(state);
-
-  // switch over if the requested modem is different
-  if(modem != RADIOLIB_MODEM_NONE && modem != currentModem) {
-    state = this->standby();
-    RADIOLIB_ASSERT(state);
-    state = this->setModem(modem);
-    RADIOLIB_ASSERT(state);
-  }
-  
-  if(modem == RADIOLIB_MODEM_NONE) {
-    modem = currentModem;
-  }
-
-  // select interpretation based on modem
-  if(modem == RADIOLIB_MODEM_FSK) {
-    // set the bit rate
-    state = this->setBitRate(dr.fsk.bitRate);
-    RADIOLIB_ASSERT(state);
-
-    // set the frequency deviation
-    state = this->setFrequencyDeviation(dr.fsk.freqDev);
-
-  } else if(modem == RADIOLIB_MODEM_LORA) {
-    // set the spreading factor
-    state = this->setSpreadingFactor(dr.lora.spreadingFactor);
-    RADIOLIB_ASSERT(state);
-
-    // set the bandwidth
-    state = this->setBandwidth(dr.lora.bandwidth);
-    RADIOLIB_ASSERT(state);
-
-    // set the coding rate
-    state = this->setCodingRate(dr.lora.codingRate);
-  
-  } else if(modem == RADIOLIB_MODEM_LRFHSS) {
-    // set the basic config
-    state = this->setLrFhssConfig(dr.lrFhss.bw, dr.lrFhss.cr);
-    RADIOLIB_ASSERT(state);
-
-    // set hopping grid
-    this->lrFhssGridNonFcc = dr.lrFhss.narrowGrid ? RADIOLIB_SX126X_LR_FHSS_GRID_STEP_NON_FCC : RADIOLIB_SX126X_LR_FHSS_GRID_STEP_FCC;
-
-  }
-
-  return(state);
-}
-
 
 int16_t SX126x::checkDataRate(DataRate_t dr, ModemType_t modem) {
   int16_t state = RADIOLIB_ERR_UNKNOWN;
@@ -315,13 +236,13 @@ int16_t SX126x::checkDataRate(DataRate_t dr, ModemType_t modem) {
 
   // select interpretation based on modem
   if(modem == RADIOLIB_MODEM_FSK) {
-    RADIOLIB_CHECK_RANGE(dr.fsk.bitRate, 0.6f, 300.0f, RADIOLIB_ERR_INVALID_BIT_RATE);
-    RADIOLIB_CHECK_RANGE(dr.fsk.freqDev, 0.6f, 200.0f, RADIOLIB_ERR_INVALID_FREQUENCY_DEVIATION);
+    RADIOLIB_CHECK_RANGE(dr.fsk.bitRate, 600, RADIOLIB_UNIT_KILO(300), RADIOLIB_ERR_INVALID_BIT_RATE);
+    RADIOLIB_CHECK_RANGE(dr.fsk.freqDev, 600, RADIOLIB_UNIT_KILO(200), RADIOLIB_ERR_INVALID_FREQUENCY_DEVIATION);
     return(RADIOLIB_ERR_NONE);
 
   } else if(modem == RADIOLIB_MODEM_LORA) {
     RADIOLIB_CHECK_RANGE(dr.lora.spreadingFactor, 5, 12, RADIOLIB_ERR_INVALID_SPREADING_FACTOR);
-    RADIOLIB_CHECK_RANGE(dr.lora.bandwidth, 0.0f, 510.0f, RADIOLIB_ERR_INVALID_BANDWIDTH);
+    RADIOLIB_CHECK_RANGE(dr.lora.bandwidth, 7800, RADIOLIB_UNIT_KILO(500), RADIOLIB_ERR_INVALID_BANDWIDTH);
     RADIOLIB_CHECK_RANGE(dr.lora.codingRate, 4, 8, RADIOLIB_ERR_INVALID_CODING_RATE);
     return(RADIOLIB_ERR_NONE);
   
@@ -330,67 +251,47 @@ int16_t SX126x::checkDataRate(DataRate_t dr, ModemType_t modem) {
   return(state);
 }
 
-int16_t SX126x::setRxBandwidth(float rxBw) {
+int16_t SX126x::setRxBandwidth(uint32_t rxBw) {
   // check active modem
   if(getPacketType() != RADIOLIB_SX126X_PACKET_TYPE_GFSK) {
     return(RADIOLIB_ERR_WRONG_MODEM);
   }
 
-  // check modulation parameters
-  /*if(2 * this->frequencyDev + this->bitRate > rxBw * 1000.0) {
-    return(RADIOLIB_ERR_INVALID_MODULATION_PARAMETERS);
-  }*/
-  this->rxBandwidthKhz = rxBw;
+  const uint32_t rxBwAvg[] = {
+    5300, 6600, 8500, 10700, 13200, 17100, 21500, 26400,
+    34200, 43000, 52800, 68400, 86000, 105600, 136800,
+    171700, 210800, 273200, 342800, 420300,
+  };
 
-  // check allowed receiver bandwidth values
-  if(fabsf(rxBw - 4.8f) <= 0.001f) {
-    this->rxBandwidth = RADIOLIB_SX126X_GFSK_RX_BW_4_8;
-  } else if(fabsf(rxBw - 5.8f) <= 0.001f) {
-    this->rxBandwidth = RADIOLIB_SX126X_GFSK_RX_BW_5_8;
-  } else if(fabsf(rxBw - 7.3f) <= 0.001f) {
-    this->rxBandwidth = RADIOLIB_SX126X_GFSK_RX_BW_7_3;
-  } else if(fabsf(rxBw - 9.7f) <= 0.001f) {
-    this->rxBandwidth = RADIOLIB_SX126X_GFSK_RX_BW_9_7;
-  } else if(fabsf(rxBw - 11.7f) <= 0.001f) {
-    this->rxBandwidth = RADIOLIB_SX126X_GFSK_RX_BW_11_7;
-  } else if(fabsf(rxBw - 14.6f) <= 0.001f) {
-    this->rxBandwidth = RADIOLIB_SX126X_GFSK_RX_BW_14_6;
-  } else if(fabsf(rxBw - 19.5f) <= 0.001f) {
-    this->rxBandwidth = RADIOLIB_SX126X_GFSK_RX_BW_19_5;
-  } else if(fabsf(rxBw - 23.4f) <= 0.001f) {
-    this->rxBandwidth = RADIOLIB_SX126X_GFSK_RX_BW_23_4;
-  } else if(fabsf(rxBw - 29.3f) <= 0.001f) {
-    this->rxBandwidth = RADIOLIB_SX126X_GFSK_RX_BW_29_3;
-  } else if(fabsf(rxBw - 39.0f) <= 0.001f) {
-    this->rxBandwidth = RADIOLIB_SX126X_GFSK_RX_BW_39_0;
-  } else if(fabsf(rxBw - 46.9f) <= 0.001f) {
-    this->rxBandwidth = RADIOLIB_SX126X_GFSK_RX_BW_46_9;
-  } else if(fabsf(rxBw - 58.6f) <= 0.001f) {
-    this->rxBandwidth = RADIOLIB_SX126X_GFSK_RX_BW_58_6;
-  } else if(fabsf(rxBw - 78.2f) <= 0.001f) {
-    this->rxBandwidth = RADIOLIB_SX126X_GFSK_RX_BW_78_2;
-  } else if(fabsf(rxBw - 93.8f) <= 0.001f) {
-    this->rxBandwidth = RADIOLIB_SX126X_GFSK_RX_BW_93_8;
-  } else if(fabsf(rxBw - 117.3f) <= 0.001f) {
-    this->rxBandwidth = RADIOLIB_SX126X_GFSK_RX_BW_117_3;
-  } else if(fabsf(rxBw - 156.2f) <= 0.001f) {
-    this->rxBandwidth = RADIOLIB_SX126X_GFSK_RX_BW_156_2;
-  } else if(fabsf(rxBw - 187.2f) <= 0.001f) {
-    this->rxBandwidth = RADIOLIB_SX126X_GFSK_RX_BW_187_2;
-  } else if(fabsf(rxBw - 234.3f) <= 0.001f) {
-    this->rxBandwidth = RADIOLIB_SX126X_GFSK_RX_BW_234_3;
-  } else if(fabsf(rxBw - 312.0f) <= 0.001f) {
-    this->rxBandwidth = RADIOLIB_SX126X_GFSK_RX_BW_312_0;
-  } else if(fabsf(rxBw - 373.6f) <= 0.001f) {
-    this->rxBandwidth = RADIOLIB_SX126X_GFSK_RX_BW_373_6;
-  } else if(fabsf(rxBw - 467.0f) <= 0.001f) {
-    this->rxBandwidth = RADIOLIB_SX126X_GFSK_RX_BW_467_0;
-  } else {
-    return(RADIOLIB_ERR_INVALID_RX_BANDWIDTH);
-  }
+  const uint8_t rxBwLut[] = {
+    RADIOLIB_SX126X_GFSK_RX_BW_4_8,
+    RADIOLIB_SX126X_GFSK_RX_BW_5_8,
+    RADIOLIB_SX126X_GFSK_RX_BW_7_3,
+    RADIOLIB_SX126X_GFSK_RX_BW_9_7,
+    RADIOLIB_SX126X_GFSK_RX_BW_11_7,
+    RADIOLIB_SX126X_GFSK_RX_BW_14_6,
+    RADIOLIB_SX126X_GFSK_RX_BW_19_5,
+    RADIOLIB_SX126X_GFSK_RX_BW_23_4,
+    RADIOLIB_SX126X_GFSK_RX_BW_29_3,
+    RADIOLIB_SX126X_GFSK_RX_BW_39_0,
+    RADIOLIB_SX126X_GFSK_RX_BW_46_9,
+    RADIOLIB_SX126X_GFSK_RX_BW_58_6,
+    RADIOLIB_SX126X_GFSK_RX_BW_78_2,
+    RADIOLIB_SX126X_GFSK_RX_BW_93_8,
+    RADIOLIB_SX126X_GFSK_RX_BW_117_3,
+    RADIOLIB_SX126X_GFSK_RX_BW_156_2,
+    RADIOLIB_SX126X_GFSK_RX_BW_187_2,
+    RADIOLIB_SX126X_GFSK_RX_BW_234_3,
+    RADIOLIB_SX126X_GFSK_RX_BW_312_0,
+    RADIOLIB_SX126X_GFSK_RX_BW_373_6,
+    RADIOLIB_SX126X_GFSK_RX_BW_467_0,
+  };
+
+  int16_t state = findRxBw(rxBw, rxBwAvg, rxBwLut, sizeof(rxBwLut)/sizeof(rxBwLut[0]), RADIOLIB_UNIT_KILO(467), &this->rxBandwidth);
+  RADIOLIB_ASSERT(state);
 
   // update modulation parameters
-  return(setModulationParamsFSK(this->bitRate, this->pulseShape, this->rxBandwidth, this->frequencyDev));
+  return(setModulationParamsFSK(this->bitRateRaw, this->pulseShape, this->rxBandwidth, this->frequencyDev));
 }
 
 int16_t SX126x::setRxBoostedGainMode(bool rxbgm, bool persist) {
@@ -440,7 +341,7 @@ int16_t SX126x::setDataShaping(uint8_t sh) {
   }
 
   // update modulation parameters
-  return(setModulationParamsFSK(this->bitRate, this->pulseShape, this->rxBandwidth, this->frequencyDev));
+  return(setModulationParamsFSK(this->bitRateRaw, this->pulseShape, this->rxBandwidth, this->frequencyDev));
 }
 
 int16_t SX126x::setSyncWord(uint8_t* syncWord, size_t len) {
@@ -467,8 +368,8 @@ int16_t SX126x::setSyncWord(uint8_t* syncWord, size_t len) {
                               maxDetLen >= 16 ? RADIOLIB_SX126X_GFSK_PREAMBLE_DETECT_16 :
                               maxDetLen >   0 ? RADIOLIB_SX126X_GFSK_PREAMBLE_DETECT_8 :
                               RADIOLIB_SX126X_GFSK_PREAMBLE_DETECT_OFF;
-    state = setPacketParamsFSK(this->preambleLengthFSK, this->preambleDetLength, this->crcTypeFSK, this->syncWordLength, RADIOLIB_SX126X_GFSK_ADDRESS_FILT_OFF, this->whitening, this->packetType);
-
+    state = setPacketParamsFSK(this->preambleLengthFSK, this->preambleDetLength, this->crcTypeFSK, this->syncWordLength, RADIOLIB_SX126X_GFSK_ADDRESS_FILT_OFF, this->whitening,
+      this->packetType, (this->packetType == RADIOLIB_SX126X_GFSK_PACKET_FIXED) ? this->implicitLen : RADIOLIB_SX126X_MAX_PACKET_LENGTH);
     return(state);
   
   } else if(modem == RADIOLIB_SX126X_PACKET_TYPE_LORA) {
@@ -518,7 +419,8 @@ int16_t SX126x::setCRC(uint8_t len, uint16_t initial, uint16_t polynomial, bool 
         return(RADIOLIB_ERR_INVALID_CRC_CONFIGURATION);
     }
 
-    int16_t state = setPacketParamsFSK(this->preambleLengthFSK, this->preambleDetLength, this->crcTypeFSK, this->syncWordLength, RADIOLIB_SX126X_GFSK_ADDRESS_FILT_OFF, this->whitening, this->packetType);
+    int16_t state = setPacketParamsFSK(this->preambleLengthFSK, this->preambleDetLength, this->crcTypeFSK, this->syncWordLength, RADIOLIB_SX126X_GFSK_ADDRESS_FILT_OFF, this->whitening,
+      this->packetType, (this->packetType == RADIOLIB_SX126X_GFSK_PACKET_FIXED) ? this->implicitLen : RADIOLIB_SX126X_MAX_PACKET_LENGTH);
     RADIOLIB_ASSERT(state);
 
     // write initial CRC value
@@ -560,7 +462,8 @@ int16_t SX126x::setWhitening(bool enabled, uint16_t initial) {
     // disable whitening
     this->whitening = RADIOLIB_SX126X_GFSK_WHITENING_OFF;
 
-    state = setPacketParamsFSK(this->preambleLengthFSK, this->preambleDetLength, this->crcTypeFSK, this->syncWordLength, RADIOLIB_SX126X_GFSK_ADDRESS_FILT_OFF, this->whitening, this->packetType);
+    state = setPacketParamsFSK(this->preambleLengthFSK, this->preambleDetLength, this->crcTypeFSK, this->syncWordLength, RADIOLIB_SX126X_GFSK_ADDRESS_FILT_OFF, this->whitening,
+      this->packetType, (this->packetType == RADIOLIB_SX126X_GFSK_PACKET_FIXED) ? this->implicitLen : RADIOLIB_SX126X_MAX_PACKET_LENGTH);
     RADIOLIB_ASSERT(state);
 
   } else {
@@ -580,7 +483,8 @@ int16_t SX126x::setWhitening(bool enabled, uint16_t initial) {
     state = writeRegister(RADIOLIB_SX126X_REG_WHITENING_INITIAL_MSB, data, 2);
     RADIOLIB_ASSERT(state);
 
-    state = setPacketParamsFSK(this->preambleLengthFSK, this->preambleDetLength, this->crcTypeFSK, this->syncWordLength, RADIOLIB_SX126X_GFSK_ADDRESS_FILT_OFF, this->whitening, this->packetType);
+    state = setPacketParamsFSK(this->preambleLengthFSK, this->preambleDetLength, this->crcTypeFSK, this->syncWordLength, RADIOLIB_SX126X_GFSK_ADDRESS_FILT_OFF, this->whitening,
+      this->packetType, (this->packetType == RADIOLIB_SX126X_GFSK_PACKET_FIXED) ? this->implicitLen : RADIOLIB_SX126X_MAX_PACKET_LENGTH);
     RADIOLIB_ASSERT(state);
   }
   return(state);
@@ -656,54 +560,34 @@ int16_t SX126x::invertIQ(bool enable) {
   return(setPacketParams(this->preambleLengthLoRa, this->crcTypeLoRa, this->implicitLen, this->headerType, this->invertIQEnabled));
 }
 
-int16_t SX126x::setTCXO(float voltage, uint32_t delay) {
-  // check if TCXO is enabled at all
-  if(this->XTAL) {
-    return(RADIOLIB_ERR_INVALID_TCXO_VOLTAGE);
-  }
-
+int16_t SX126x::setTCXO(RadioLibTCXOVoltage_t voltage, uint32_t delay) {
   // set mode to standby
-  standby();
+  // force RC oscillator - typically this is called on startup,
+  // so we cannot rely on what the user may have provided
+  (void)standby(RADIOLIB_SX126X_STANDBY_RC);
 
   // check RADIOLIB_SX126X_XOSC_START_ERR flag and clear it
   if(getDeviceErrors() & RADIOLIB_SX126X_XOSC_START_ERR) {
     clearDeviceErrors();
   }
 
-  // check 0 V disable
-  if(fabsf(voltage - 0.0f) <= 0.001f) {
+  // check disable
+  if(voltage == RadioLibTCXOVoltage_t::VoltageNone) {
     return(reset(true));
   }
 
-  // check alowed voltage values
-  uint8_t data[4];
-  if(fabsf(voltage - 1.6f) <= 0.001f) {
-    data[0] = RADIOLIB_SX126X_DIO3_OUTPUT_1_6;
-  } else if(fabsf(voltage - 1.7f) <= 0.001f) {
-    data[0] = RADIOLIB_SX126X_DIO3_OUTPUT_1_7;
-  } else if(fabsf(voltage - 1.8f) <= 0.001f) {
-    data[0] = RADIOLIB_SX126X_DIO3_OUTPUT_1_8;
-  } else if(fabsf(voltage - 2.2f) <= 0.001f) {
-    data[0] = RADIOLIB_SX126X_DIO3_OUTPUT_2_2;
-  } else if(fabsf(voltage - 2.4f) <= 0.001f) {
-    data[0] = RADIOLIB_SX126X_DIO3_OUTPUT_2_4;
-  } else if(fabsf(voltage - 2.7f) <= 0.001f) {
-    data[0] = RADIOLIB_SX126X_DIO3_OUTPUT_2_7;
-  } else if(fabsf(voltage - 3.0f) <= 0.001f) {
-    data[0] = RADIOLIB_SX126X_DIO3_OUTPUT_3_0;
-  } else if(fabsf(voltage - 3.3f) <= 0.001f) {
-    data[0] = RADIOLIB_SX126X_DIO3_OUTPUT_3_3;
-  } else {
+  // check allowed voltage values
+  if(voltage > RadioLibTCXOVoltage_t::Voltage3V3) {
     return(RADIOLIB_ERR_INVALID_TCXO_VOLTAGE);
   }
 
   // calculate delay
-  uint32_t delayValue = (float)delay / 15.625f;
-  data[1] = (uint8_t)((delayValue >> 16) & 0xFF);
-  data[2] = (uint8_t)((delayValue >> 8) & 0xFF);
-  data[3] = (uint8_t)(delayValue & 0xFF);
-
   this->tcxoDelay = delay;
+  uint32_t delayValue = (this->tcxoDelay * 8) / 125; // divide by 15.625
+  const uint8_t data[] = {
+    (uint8_t)voltage, (uint8_t)((delayValue >> 16) & 0xFF),
+    (uint8_t)((delayValue >> 8) & 0xFF), (uint8_t)(delayValue & 0xFF),
+  };
 
   // enable TCXO control on DIO3
   return(this->mod->SPIwriteStream(RADIOLIB_SX126X_CMD_SET_DIO3_AS_TCXO_CTRL, data, 4));
@@ -737,6 +621,23 @@ int16_t SX126x::setOutputPower(int8_t power, uint8_t paDutyCycle, uint8_t hpMax,
   return(writeRegister(RADIOLIB_SX126X_REG_OCP_CONFIGURATION, &ocp, 1));
 }
 
+void SX126x::setPaTable(SX126x::paTableEntry_t* table) {
+  this->paOptTable = table;
+}
+
+int16_t SX126x::setStandbyXOSC(bool enable) {
+  // set the internal variable
+  this->standbyXOSC = enable;
+
+  // call standby to start the oscillator
+  int16_t state = standby();
+  RADIOLIB_ASSERT(state);
+
+  // update Rx/Tx fallback mode
+  uint8_t mode = this->standbyXOSC ? RADIOLIB_SX126X_RX_TX_FALLBACK_MODE_STDBY_XOSC : RADIOLIB_SX126X_RX_TX_FALLBACK_MODE_STDBY_RC;
+  return(this->mod->SPIwriteStream(RADIOLIB_SX126X_CMD_SET_RX_TX_FALLBACK_MODE, &mode, 1));
+}
+
 int16_t SX126x::setPacketMode(uint8_t mode, uint8_t len) {
   // check active modem
   if(getPacketType() != RADIOLIB_SX126X_PACKET_TYPE_GFSK) {
@@ -749,6 +650,7 @@ int16_t SX126x::setPacketMode(uint8_t mode, uint8_t len) {
 
   // update cached value
   this->packetType = mode;
+  this->implicitLen = len;
   return(state);
 }
 
@@ -769,17 +671,20 @@ int16_t SX126x::setHeaderType(uint8_t hdrType, size_t len) {
   return(state);
 }
 
-int16_t SX126x::setFrequencyRaw(float freq) {
+int16_t SX126x::setFrequencyRaw(uint32_t freq) {
   // calculate raw value
-  this->freqMHz = freq;
-  uint32_t frf = (this->freqMHz * (uint32_t(1) << RADIOLIB_SX126X_DIV_EXPONENT)) / RADIOLIB_SX126X_CRYSTAL_FREQ;
+  this->freqHz = freq;
+  uint32_t frf = ((uint64_t)this->freqHz * (uint64_t)((uint64_t)1 << RADIOLIB_SX126X_DIV_EXPONENT)) / RADIOLIB_UNIT_MEGA(RADIOLIB_SX126X_CRYSTAL_FREQ);
   return(setRfFrequency(frf));
 }
 
-int16_t SX126x::config(uint8_t modem, bool fast) {
+int16_t SX126x::config(uint8_t modem) {
   // reset buffer base address
-  int16_t state = setBufferBaseAddress();
-  RADIOLIB_ASSERT(state);
+  int16_t state;
+  if(this->resetOnStartup) {
+    state = setBufferBaseAddress();
+    RADIOLIB_ASSERT(state);
+  }
 
   // set modem
   uint8_t data[7];
@@ -807,10 +712,6 @@ int16_t SX126x::config(uint8_t modem, bool fast) {
   state = clearIrqStatus();
   state |= setDioIrqParams(RADIOLIB_SX126X_IRQ_NONE, RADIOLIB_SX126X_IRQ_NONE);
   RADIOLIB_ASSERT(state);
-
-  // mb: added "fast" option to skip calibration on repeat calls
-  if (fast)
-      return state;
 
   // calibrate all blocks
   data[0] = RADIOLIB_SX126X_CALIBRATE_ALL;

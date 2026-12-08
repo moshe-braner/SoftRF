@@ -8,7 +8,7 @@
 #include "../../Module.h"
 
 #include "../../protocols/PhysicalLayer/PhysicalLayer.h"
-#include "../../utils/FEC.h"
+#include "../../utils/ConvCode.h"
 #include "../../utils/CRC.h"
 
 #include "SX126x_commands.h"
@@ -20,6 +20,17 @@
 #define RADIOLIB_SX126X_CRYSTAL_FREQ                            32.0f
 #define RADIOLIB_SX126X_DIV_EXPONENT                            25
 
+#define RADIOLIB_SX1261_POUT_MIN                                -17
+#define RADIOLIB_SX1261_POUT_MAX                                15
+#define RADIOLIB_SX1262_POUT_MIN                                -9
+#define RADIOLIB_SX1262_POUT_MAX                                22
+#define RADIOLIB_SX1268_POUT_MIN                                -9
+#define RADIOLIB_SX1268_POUT_MAX                                22
+#define RADIOLIB_STM32WLX_LP_POUT_MIN                           -17
+#define RADIOLIB_STM32WLX_LP_POUT_MAX                           14
+#define RADIOLIB_STM32WLX_HP_POUT_MIN                           -9
+#define RADIOLIB_STM32WLX_HP_POUT_MAX                           22
+
 // LR-FHSS packet lengths
 #define RADIOLIB_SX126X_LR_FHSS_MAX_ENC_SIZE                    (608)
 #define RADIOLIB_SX126X_LR_FHSS_HEADER_BITS                     (114)
@@ -28,6 +39,9 @@
 #define RADIOLIB_SX126X_LR_FHSS_FRAG_BITS                       (48)
 #define RADIOLIB_SX126X_LR_FHSS_BLOCK_PREAMBLE_BITS             (2)
 #define RADIOLIB_SX126X_LR_FHSS_BLOCK_BITS                      (RADIOLIB_SX126X_LR_FHSS_FRAG_BITS + RADIOLIB_SX126X_LR_FHSS_BLOCK_PREAMBLE_BITS)
+
+// convert a GFSK/BPSK bit rate in bps to the raw value used by the radio
+#define RADIOLIB_SX126X_BIT_RATE_RAW(BR)                        ((uint32_t)((RADIOLIB_UNIT_MEGA(RADIOLIB_SX126X_CRYSTAL_FREQ) * 32UL) / (BR)))
 
 /*!
   \class SX126x
@@ -42,6 +56,7 @@ class SX126x: public PhysicalLayer {
     using PhysicalLayer::startTransmit;
     using PhysicalLayer::startReceive;
     using PhysicalLayer::readData;
+    using PhysicalLayer::setOutputPower;
 
     /*!
       \struct paTableEntry_t
@@ -61,14 +76,18 @@ class SX126x: public PhysicalLayer {
     explicit SX126x(Module* mod);
 
     /*!
-      \brief Whether the module has an XTAL (true) or TCXO (false). Defaults to false.
+      \brief TCXO reference voltage to be set on DIO3. Defaults to 1.6 V.
+      If you are seeing -706/-707 error codes, it likely means you are using non-0 value for module with XTAL.
+      To use XTAL, set this value to RadioLibTCXOVoltage_t::VoltageNone.
+      \ingroup module_config_vars
     */
-    bool XTAL;
+    RadioLibTCXOVoltage_t tcxoVoltage = Voltage1V6;
 
-    /*!
-      \brief Whether to use XOSC (true) or RC (false) oscillator in standby mode. Defaults to false.
+    /*! 
+      \brief Whether to use only LDO regulator (true) or DC-DC regulator (false). Defaults to false.
+      \ingroup module_config_vars
     */
-    bool standbyXOSC;
+    bool useRegulatorLDO = false;
 
     // basic methods
 
@@ -78,58 +97,46 @@ class SX126x: public PhysicalLayer {
       is undocumented and not recommended without your own FEC.
       \param syncWord 1-byte LoRa sync word.
       \param preambleLength LoRa preamble length in symbols. Allowed values range from 1 to 65535.
-      \param tcxoVoltage TCXO reference voltage to be set on DIO3. Defaults to 1.6 V, set to 0 to skip.
-      \param useRegulatorLDO Whether to use only LDO regulator (true) or DC-DC regulator (false). Defaults to false.
       \returns \ref status_codes
-
-      // mb: added "fast" option to skip module calibration
     */
-    int16_t begin(uint8_t cr, uint8_t syncWord, uint16_t preambleLength, float tcxoVoltage, bool useRegulatorLDO = false, bool fast = false);
+    int16_t begin(uint8_t cr, uint8_t syncWord, uint16_t preambleLength);
 
     /*!
       \brief Initialization method for FSK modem.
-      \param br FSK bit rate in kbps. Allowed values range from 0.6 to 300.0 kbps.
-      \param freqDev Frequency deviation from carrier frequency in kHz. Allowed values range from 0.0 to 200.0 kHz.
-      \param rxBw Receiver bandwidth in kHz. Allowed values are 4.8, 5.8, 7.3, 9.7, 11.7, 14.6, 19.5, 23.4, 29.3, 39.0,
-      46.9, 58.6, 78.2, 93.8, 117.3, 156.2, 187.2, 234.3, 312.0, 373.6 and 467.0 kHz.
+      \param br FSK bit rate in bps.
+      \param freqDev Frequency deviation from carrier frequency in Hz.
+      \param rxBw Receiver bandwidth in Hz.
       \param preambleLength FSK preamble length in bits. Allowed values range from 0 to 65535.
-      \param tcxoVoltage TCXO reference voltage to be set on DIO3. Defaults to 1.6 V, set to 0 to skip.
-      \param useRegulatorLDO Whether to use only LDO regulator (true) or DC-DC regulator (false). Defaults to false.
       \returns \ref status_codes
-
-      // mb: added "fast" option to skip module calibration
     */
-    int16_t beginFSK(float br, float freqDev, float rxBw, uint16_t preambleLength, float tcxoVoltage, bool useRegulatorLDO = false, bool fast = false);
+    int16_t beginFSK(uint32_t br, uint32_t freqDev, uint32_t rxBw, uint16_t preambleLength);
 
     /*!
       \brief Initialization method for BPSK modem.
-      \param br FSK bit rate in kbps. Only 100 and 600 bps is supported.
-      \param tcxoVoltage TCXO reference voltage to be set on DIO3. Defaults to 1.6 V, set to 0 to skip.
-      \param useRegulatorLDO Whether to use only LDO regulator (true) or DC-DC regulator (false). Defaults to false.
+      \param br FSK bit rate in bps. Only 100 and 600 bps is supported.
       \returns \ref status_codes
     */
-    int16_t beginBPSK(float br, float tcxoVoltage, bool useRegulatorLDO = false);
+    int16_t beginBPSK(uint32_t br);
 
     /*!
       \brief Initialization method for LR-FHSS modem. This modem only supports transmission!
       \param bw LR-FHSS bandwidth, one of RADIOLIB_SX126X_LR_FHSS_BW_* values.
       \param cr LR-FHSS coding rate, one of RADIOLIB_SX126X_LR_FHSS_CR_* values.
       \param narrowGrid Whether to use narrow (3.9 kHz) or wide (25.39 kHz) grid spacing.
-      \param tcxoVoltage TCXO reference voltage to be set on DIO3. Defaults to 1.6 V, set to 0 to skip.
-      \param useRegulatorLDO Whether to use only LDO regulator (true) or DC-DC regulator (false). Defaults to false.
       \returns \ref status_codes
     */
-    int16_t beginLRFHSS(uint8_t bw, uint8_t cr, bool narrowGrid, float tcxoVoltage, bool useRegulatorLDO = false);
+    int16_t beginLRFHSS(uint8_t bw, uint8_t cr, bool narrowGrid);
 
     /*!
       \brief Sets LR-FHSS configuration.
-      \param bw LR-FHSS bandwidth, one of RADIOLIB_SX126X_LR_FHSS_BW_* values.
-      \param cr LR-FHSS coding rate, one of RADIOLIB_SX126X_LR_FHSS_CR_* values.
+      \param bw LR-FHSS bandwidth, one of RADIOLIB_LR_FHSS_BW_* values.
+      \param cr LR-FHSS coding rate, one of RADIOLIB_LR_FHSS_CR_* values.
+      \param narrowGrid True for narrow (non-FCC) hopping grid; false for wide (FCC) grid.
       \param hdrCount Header packet count, 1 - 4. Defaults to 3.
-      \param hopSeqId 9-bit seed number for PRNG generation of the hopping sequence. Defaults to 0x13A.
+      \param hopSeed 9-bit seed number for PRNG generation of the hopping sequence. Defaults to 0x13A.
       \returns \ref status_codes
     */
-    int16_t setLrFhssConfig(uint8_t bw, uint8_t cr, uint8_t hdrCount = 3, uint16_t hopSeqId = 0x100);
+    int16_t setLrFhssConfig(uint8_t bw, uint8_t cr, bool narrowGrid, uint8_t hdrCount = 3, uint16_t hopSeed = 0x13A) override;
 
     /*!
       \brief Reset method. Will reset the chip to the default state using RST pin.
@@ -146,10 +153,8 @@ class SX126x: public PhysicalLayer {
       \param len Number of bytes to send.
       \param addr Address to send the data to. Will only be added if address filtering was enabled.
       \returns \ref status_codes
-
-      MB: added option of pre-known air time
     */
-    int16_t transmit(const uint8_t* data, size_t len, uint8_t addr = 0, uint8_t airtime = 0);
+    int16_t transmit(const uint8_t* data, size_t len, uint8_t addr = 0) override;
 
     /*!
       \brief Blocking binary receive method.
@@ -159,10 +164,8 @@ class SX126x: public PhysicalLayer {
       \param timeout Reception timeout in milliseconds. If set to 0,
       timeout period will be calculated automatically based on the radio configuration.
       \returns \ref status_codes
-
-      MB: added option of pre-known air time
     */
-    int16_t receive(uint8_t* data, size_t len, RadioLibTime_t timeout = 0, uint8_t airtime = 0);
+    int16_t receive(uint8_t* data, size_t len, RadioLibTime_t timeout = 0) override;
 
     /*!
       \brief Starts direct mode transmission.
@@ -224,7 +227,8 @@ class SX126x: public PhysicalLayer {
     int16_t sleep(bool retainConfig);
 
     /*!
-      \brief Sets the module to standby mode (overload for PhysicalLayer compatibility, uses 13 MHz RC oscillator).
+      \brief Sets the module to standby mode (overload for PhysicalLayer compatibility).
+      Uses 13 MHz RC oscillator by default, or external oscillator if \ref standbyXOSC is set to true.
       \returns \ref status_codes
     */
     int16_t standby() override;
@@ -265,45 +269,6 @@ class SX126x: public PhysicalLayer {
       \brief Clears interrupt service routine to call when DIO1 activates.
     */
     virtual void clearDio1Action();
-
-    /*!
-      \brief Sets interrupt service routine to call when a packet is received.
-      \param func ISR to call.
-    */
-    void setPacketReceivedAction(void (*func)(void)) override;
-
-    /*!
-      \brief Clears interrupt service routine to call when a packet is received.
-    */
-    void clearPacketReceivedAction() override;
-
-    /*!
-      \brief Sets interrupt service routine to call when a packet is sent.
-      \param func ISR to call.
-    */
-    void setPacketSentAction(void (*func)(void)) override;
-
-    /*!
-      \brief Clears interrupt service routine to call when a packet is sent.
-    */
-    void clearPacketSentAction() override;
-
-    /*!
-      \brief Sets interrupt service routine to call when a channel scan is finished.
-      \param func ISR to call.
-    */
-    void setChannelScanAction(void (*func)(void)) override;
-
-    /*!
-      \brief Clears interrupt service routine to call when a channel scan is finished.
-    */
-    void clearChannelScanAction() override;
-
-    /*!
-      \brief Clean up after transmission is done.
-      \returns \ref status_codes
-    */
-    int16_t finishTransmit() override;
 
     /*!
       \brief Clean up after reception is done.
@@ -373,10 +338,10 @@ class SX126x: public PhysicalLayer {
     /*!
       \brief Interrupt-driven channel activity detection method. DIO1 will be activated
       when LoRa preamble is detected, or upon timeout.
-      \param config CAD configuration structure.
+      \param cfg CAD configuration structure.
       \returns \ref status_codes
     */
-    int16_t startChannelScan(const ChannelScanConfig_t &config) override;
+    int16_t startChannelScan(const ChannelScanConfig_t &cfg) override;
 
     /*!
       \brief Read the channel scan result
@@ -388,17 +353,17 @@ class SX126x: public PhysicalLayer {
 
     /*!
       \brief Sets LoRa bandwidth. Allowed values are 7.8, 10.4, 15.6, 20.8, 31.25, 41.7, 62.5, 125.0, 250.0 and 500.0 kHz.
-      \param bw LoRa bandwidth to be set in kHz.
+      \param bw LoRa bandwidth to be set in Hz.
       \returns \ref status_codes
     */
-    virtual int16_t setBandwidth(float bw);
+    int16_t setBandwidth(uint32_t bw) override;
 
     /*!
       \brief Sets LoRa spreading factor. Allowed values range from 5 to 12.
       \param sf LoRa spreading factor to be set.
       \returns \ref status_codes
     */
-    virtual int16_t setSpreadingFactor(uint8_t sf);
+    int16_t setSpreadingFactor(uint8_t sf) override;
 
     /*!
       \brief Sets LoRa coding rate denominator. Allowed values range from 4 to 8. Note that a value of 4 means no coding, 
@@ -409,7 +374,7 @@ class SX126x: public PhysicalLayer {
       and it is not compatible with SX127x radios.
       \returns \ref status_codes
     */
-    int16_t setCodingRate(uint8_t cr, bool longInterleave = false);
+    int16_t setCodingRate(uint8_t cr, bool longInterleave = false) override;
 
     /*!
       \brief Sets LoRa sync word.
@@ -434,37 +399,28 @@ class SX126x: public PhysicalLayer {
 
     /*!
       \brief Sets preamble length for LoRa or FSK modem. Allowed values range from 1 to 65535.
-      \param preambleLength Preamble length to be set in symbols (LoRa) or bits (FSK).
-      NOTE: In FSK mode, sync word length limits the preamble detector length
-      (the number of preamble bits that must be detected to start receiving packet).
+      \param len Preamble length to be set in symbols (LoRa) or bits (FSK).
+      \param detLen Minimum detected preamble length during reception. Allowed values are 8/16/24/32.
+      Defaults to largest supported value corresponding to 'len'. Only used for FSK modem.
+      NOTE: In FSK mode, sync word length limits the preamble detector length.
       For details, see the note in SX1261 datasheet, Rev 2.1, section 6.2.2.1, page 45.
-      Preamble detector length is adjusted automatically each time this method is called.
       \returns \ref status_codes
     */
-    int16_t setPreambleLength(size_t preambleLength) override;
+    int16_t setPreambleLength(size_t len, size_t detLen = 0xFFFFFFFF) override;
 
     /*!
-      \brief Sets FSK frequency deviation. Allowed values range from 0.0 to 200.0 kHz.
-      \param freqDev FSK frequency deviation to be set in kHz.
+      \brief Sets FSK frequency deviation. Allowed values range from 0 to 200 kHz.
+      \param freqDev FSK frequency deviation to be set in Hz.
       \returns \ref status_codes
     */
-    int16_t setFrequencyDeviation(float freqDev) override;
+    int16_t setFrequencyDeviation(uint32_t freqDev) override;
 
     /*!
-      \brief Sets FSK bit rate. Allowed values range from 0.6 to 300.0 kbps.
-      \param br FSK bit rate to be set in kbps.
+      \brief Sets FSK bit rate. Allowed values range from 600 bps to 300 kbps.
+      \param br FSK bit rate to be set in bps.
       \returns \ref status_codes
     */
-    int16_t setBitRate(float br) override;
-
-    /*!
-      \brief Set data rate.
-      \param dr Data rate struct.
-      \param modem The modem corresponding to the requested datarate (FSK, LoRa or LR-FHSS). 
-      Defaults to currently active modem if not supplied.
-      \returns \ref status_codes
-    */
-    int16_t setDataRate(DataRate_t dr, ModemType_t modem = RADIOLIB_MODEM_NONE) override;
+    int16_t setBitRate(uint32_t br) override;
 
     /*!
       \brief Check the data rate can be configured by this module.
@@ -478,10 +434,11 @@ class SX126x: public PhysicalLayer {
     /*!
       \brief Sets FSK receiver bandwidth. Allowed values are 4.8, 5.8, 7.3, 9.7, 11.7, 14.6, 19.5,
       23.4, 29.3, 39.0, 46.9, 58.6, 78.2, 93.8, 117.3, 156.2, 187.2, 234.3, 312.0, 373.6 and 467.0 kHz.
-      \param rxBw FSK receiver bandwidth to be set in kHz.
+      \param rxBw GFSK receiver bandwidth to be set in Hz. In case the provided value is not an exact match
+      with the supported values, the closest match will be selected.
       \returns \ref status_codes
     */
-    int16_t setRxBandwidth(float rxBw);
+    int16_t setRxBandwidth(uint32_t rxBw);
 
     /*!
       \brief Enables or disables Rx Boosted Gain mode as described in SX126x datasheet
@@ -536,14 +493,14 @@ class SX126x: public PhysicalLayer {
 
     /*!
       \brief Sets TCXO (Temperature Compensated Crystal Oscillator) configuration.
-      \param voltage TCXO reference voltage in volts. Allowed values are 1.6, 1.7, 1.8, 2.2. 2.4, 2.7, 3.0 and 3.3 V.
-      Set to 0 to disable TCXO.
-      NOTE: After setting this parameter to 0, the module will be reset (since there's no other way to disable TCXO).
-
+      \param voltage TCXO reference voltage in volts, one of RadioLibTCXOVoltage_t values. 
+      Set to RadioLibTCXOVoltage_t::VoltageNone to disable TCXO.
+      NOTE: After setting this parameter to RadioLibTCXOVoltage_t::VoltageNone,
+      the module will be reset (since there's no other way to disable TCXO).
       \param delay TCXO timeout in us. Defaults to 5000 us.
       \returns \ref status_codes
     */
-    int16_t setTCXO(float voltage, uint32_t delay = 5000);
+    int16_t setTCXO(RadioLibTCXOVoltage_t voltage, uint32_t delay = 5000);
 
     /*!
       \brief Set DIO2 to function as RF switch (default in Semtech example designs).
@@ -565,9 +522,6 @@ class SX126x: public PhysicalLayer {
     */
     float getRSSI(bool packet);
 
-    // mb: added non-FP version
-    int8_t getRSSIint(void);
-
     /*!
       \brief Gets SNR (Signal to Noise Ratio) of the last received packet. Only available for LoRa modem.
       \returns SNR of the last received packet in dB.
@@ -581,10 +535,12 @@ class SX126x: public PhysicalLayer {
 
       \returns Frequency error in Hz.
     */
-    float getFrequencyError();
+    int32_t getFrequencyError();
 
     /*!
       \brief Query modem for the packet length of received payload.
+      In LoRa implicit header mode or FSK fixed length mode,
+      this method always returns the user-configured packet length.
       \param update Not used for SX126x modules.
       \returns Length of last received packet in bytes.
     */
@@ -592,6 +548,8 @@ class SX126x: public PhysicalLayer {
 
     /*!
       \brief Query modem for the packet length of received payload and Rx buffer offset.
+      In LoRa implicit header mode or FSK fixed length mode,
+      this method always returns the user-configured packet length.
       \param update Not used for SX126x modules.
       \param offset Pointer to variable to store the Rx buffer offset.
       \returns Length of last received packet in bytes.
@@ -619,16 +577,6 @@ class SX126x: public PhysicalLayer {
       \returns \ref status_codes
     */
     int16_t variablePacketLengthMode(uint8_t maxLen = RADIOLIB_SX126X_MAX_PACKET_LENGTH);
-
-    /*!
-      \brief Calculate the expected time-on-air for a given modem, data rate, packet configuration and payload size.
-      \param modem Modem type.
-      \param dr Data rate.
-      \param pc Packet config.
-      \param len Payload length in bytes.
-      \returns Expected time-on-air in microseconds.
-    */
-    RadioLibTime_t calculateTimeOnAir(ModemType_t modem, DataRate_t dr, PacketConfig_t pc, size_t len) override;
 
     /*!
       \brief Get expected time-on-air for a given size of payload
@@ -739,12 +687,21 @@ class SX126x: public PhysicalLayer {
       \returns \ref status_codes
     */
     int16_t getModem(ModemType_t* modem) override;
+
+    /*! \copydoc PhysicalLayer::getMode */
+    int16_t getMode(RadioModeType_t* mode) override;
     
     /*! \copydoc PhysicalLayer::stageMode */
     int16_t stageMode(RadioModeType_t mode, RadioModeConfig_t* cfg) override;
 
     /*! \copydoc PhysicalLayer::launchMode */
     int16_t launchMode() override;
+
+    /*! \copydoc PhysicalLayer::writeTxBuffer */
+    int16_t writeTxBuffer(const uint8_t* data, size_t len) override;
+
+    /*! \copydoc PhysicalLayer::clearTxBuffer */
+    int16_t clearTxBuffer() override;
 
     #if !RADIOLIB_EXCLUDE_DIRECT_RECEIVE
     /*!
@@ -814,20 +771,20 @@ class SX126x: public PhysicalLayer {
      /*!
       \brief Perform image rejection calibration for the specified frequency.
       Will try to use Semtech-defined presets first, and if none of them matches,
-      custom iamge calibration will be attempted using calibrateImageRejection.
-      \param freq Frequency to perform the calibration for.
+      custom image calibration will be attempted using calibrateImageRejection.
+      \param freq Frequency in Hz to perform the calibration for.
       \returns \ref status_codes
     */
-    int16_t calibrateImage(float freq);
+    int16_t calibrateImage(uint32_t freq);
 
     /*!
       \brief Perform image rejection calibration for the specified frequency band.
       WARNING: Use at your own risk! Setting incorrect values may lead to decreased performance
-      \param freqMin Frequency band lower bound.
-      \param freqMax Frequency band upper bound.
+      \param freqMin Frequency band lower bound in Hz.
+      \param freqMax Frequency band upper bound in Hz.
       \returns \ref status_codes
     */
-    int16_t calibrateImageRejection(float freqMin, float freqMax);
+    int16_t calibrateImageRejection(uint32_t freqMin, uint32_t freqMax);
 
     /*!
       \brief Set PA ramp-up time. Set to 200us by default.
@@ -849,6 +806,23 @@ class SX126x: public PhysicalLayer {
       \returns \ref status_codes
     */
     int16_t setOutputPower(int8_t power, uint8_t paDutyCycle, uint8_t hpMax, uint8_t deviceSel);
+
+    /*!
+      \brief Sets custom PA configuration table.
+      \param table Pointer to user-provided PA configuration table.
+      The table MUST containt exactly RADIOLIB_LR2021_PA_TABLE_LEN entries,
+      one per each dBm step. The table is not copied, only reference to it is stored.
+      Set to NULL to return back to the default table.
+    */
+    void setPaTable(SX126x::paTableEntry_t* table);
+    
+    /*!
+      \brief Set standby mode to be used. XOSC standby uses more power, but allows faster switching
+      between Rx and Tx modes.
+      \param enable Set to true for XOSC standby, false for RC standby.
+      \returns \ref status_codes
+    */
+    int16_t setStandbyXOSC(bool enable);
 
 #if !RADIOLIB_GODMODE && !RADIOLIB_LOW_LEVEL
   protected:
@@ -878,6 +852,7 @@ class SX126x: public PhysicalLayer {
     int16_t setPacketParamsBPSK(uint8_t payloadLen, uint16_t rampUpDelay, uint16_t rampDownDelay, uint16_t payloadLenBits);
     int16_t setBufferBaseAddress(uint8_t txBaseAddress = 0x00, uint8_t rxBaseAddress = 0x00);
     int16_t setRegulatorMode(uint8_t mode);
+    int16_t setLoRaSymbNumTimeout(uint8_t symbolNum);
     uint8_t getStatus();
     uint32_t getPacketStatus();
     uint16_t getDeviceErrors();
@@ -888,12 +863,15 @@ class SX126x: public PhysicalLayer {
 #endif
     const char* chipType = NULL;
     uint8_t bandwidth = 0;
-    float freqMHz = 0;
+    uint32_t freqHz = 0;
     
     // Allow subclasses to define different TX modes
     uint8_t txMode = Module::MODE_TX;
 
-    int16_t setFrequencyRaw(float freq);
+    // pointer to PA lookup table - may be overridden by the user
+    SX126x::paTableEntry_t* paOptTable = nullptr;
+
+    int16_t setFrequencyRaw(uint32_t freq);
     int16_t fixPaClamping(bool enable = true);
 
     // common low-level SPI interface
@@ -906,13 +884,14 @@ class SX126x: public PhysicalLayer {
 
     uint8_t spreadingFactor = 0, codingRate = 0, ldrOptimize = 0, crcTypeLoRa = 0, headerType = 0;
     uint16_t preambleLengthLoRa = 0;
-    float bandwidthKhz = 0;
+    uint32_t bandwidthHz = 0;
     bool ldroAuto = true;
+    bool standbyXOSC = false;
 
-    uint32_t bitRate = 0, frequencyDev = 0;
+    uint32_t bitRateRaw = 0, frequencyDev = 0;
     uint8_t preambleDetLength = 0, rxBandwidth = 0, pulseShape = 0, crcTypeFSK = 0, syncWordLength = 0, whitening = 0, packetType = 0;
     uint16_t preambleLengthFSK = 0;
-    float rxBandwidthKhz = 0;
+    uint32_t rxBandwidthHz = 0;
 
     uint32_t tcxoDelay = 0;
     uint8_t pwr = 0;
@@ -938,10 +917,9 @@ class SX126x: public PhysicalLayer {
     size_t lrFhssFrameHopsRem = 0;
     size_t lrFhssHopNum = 0;
 
-    int16_t modSetup(float tcxoVoltage, bool useRegulatorLDO, uint8_t modem, bool fast=false); // mb: added "fast"
-    int16_t config(uint8_t modem, bool fast=false);     // mb: added "fast"
+    int16_t modSetup(uint8_t modem);
+    int16_t config(uint8_t modem);
     bool findChip(const char* verStr);
-    int16_t startReceiveCommon(uint32_t timeout = RADIOLIB_SX126X_RX_TIMEOUT_INF, RadioLibIrqFlags_t irqFlags = RADIOLIB_IRQ_RX_DEFAULT_FLAGS, RadioLibIrqFlags_t irqMask = RADIOLIB_IRQ_RX_DEFAULT_MASK);
     int16_t setPacketMode(uint8_t mode, uint8_t len);
     int16_t setHeaderType(uint8_t hdrType, size_t len = 0xFF);
     int16_t directMode();
@@ -958,11 +936,6 @@ class SX126x: public PhysicalLayer {
     int16_t resetLRFHSS();
     uint16_t stepLRFHSS();
     int16_t setLRFHSSHop(uint8_t index);
-
-    void regdump();
-    void effectEvalPre(uint8_t* buff, uint32_t start);
-    void effectEvalPost(uint8_t* buff, uint32_t start);
-    void effectEval();
 };
 
 #endif
