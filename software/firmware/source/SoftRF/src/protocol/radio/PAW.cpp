@@ -18,7 +18,7 @@
 
 #include <stdint.h>
 
-#include <protocol.h>
+#include "protocol.h"
 
 #include "../../../SoftRF.h"
 #include "../../TrafficHelper.h"
@@ -29,6 +29,10 @@
 
 #include "ADSL.h"
 #include "PAW.h"
+
+// forward declarations
+bool paw_decode(void *pkt, container_t *this_aircraft, ufo_t *fop);
+size_t paw_encode(void *pkt, container_t *this_aircraft);
 
 const rf_proto_desc_t paw_proto_desc = {
   .name            = {'P','A','W', 0},
@@ -52,6 +56,9 @@ const rf_proto_desc_t paw_proto_desc = {
   .bandwidth        = P3I_BANDWIDTH,
 
   .air_time         = P3I_AIR_TIME,
+
+  .decode          = &paw_decode,
+  .encode          = &paw_encode,
 
   .tm_type          = RF_TIMING_INTERVAL,
   .tx_interval_min  = P3I_TX_INTERVAL_MIN,
@@ -141,7 +148,9 @@ bool paw_decode(void *pkt, container_t *this_aircraft, ufo_t *fop)
     // - RF.cpp only checked the CRC8 external to the PAW payload
     //if (ADSL_Packet::checkPI((uint8_t  *) pkt, (uint8_t) P3I_PAYLOAD_SIZE))
     // use table-driven version instead:
-    if (check_adsl_crc((const uint8_t *) pkt, (uint8_t) P3I_PAYLOAD_SIZE)) {
+    const uint8_t *p = (const uint8_t *) pkt;
+    uint32_t pkt_crc = (p[P3I_PAYLOAD_SIZE-3] << 16 | p[P3I_PAYLOAD_SIZE-2] << 8 | p[P3I_PAYLOAD_SIZE-1]);
+    if (calc_adsl_crc(p, (uint8_t) (P3I_PAYLOAD_SIZE-3)) != pkt_crc) {
         Serial.println("PAW internal CRC24 wrong");
 #if 1
         Serial.println("Trying old P3I protocol...");

@@ -155,7 +155,6 @@ com</h4>\
 <h2>Credits</h2>\
 <p>(in historical order)</p>\
 <table width=100%%>\
-<tr><th align=left>Ivan Grokhotkov</th><td>Arduino core for ESP8266</td></tr>\
 <tr><th align=left>Zak Kemble</th><td>nRF905 library</td></tr>\
 <tr><th align=left>Stanislaw Pusep</th><td>flarm_decode</td></tr>\
 <tr><th align=left>Paul Stoffregen</th><td>Arduino Time Library</td></tr>\
@@ -163,34 +162,23 @@ com</h4>\
 <tr><th align=left>Phil Burgess</th><td>Adafruit NeoPixel Library</td></tr>\
 <tr><th align=left>Andy Little</th><td>Aircraft and MAVLink Libraries</td></tr>\
 <tr><th align=left>Peter Knight</th><td>TrueRandom Library</td></tr>\
-<tr><th align=left>Matthijs Kooijman</th><td>IBM LMIC and Semtech Basic MAC frameworks for Arduino</td></tr>\
-<tr><th align=left>David Paiva</th><td>ESP8266FtpServer</td></tr>\
 <tr><th align=left>Lammert Bies</th><td>Lib_crc</td></tr>\
 <tr><th align=left>Pawel Jalocha</th><td>OGN library</td></tr>\
 <tr><th align=left>Timur Sinitsyn, Tobias Simon, Ferry Huberts</th><td>NMEA library</td></tr>\
-<tr><th align=left>yangbinbin (yangbinbin_ytu@163.com)</th><td>ADS-B encoder C++ library</td></tr>\
 <tr><th align=left>Hristo Gochkov</th><td>Arduino core for ESP32</td></tr>\
 <tr><th align=left>Evandro Copercini</th><td>ESP32 BT SPP library</td></tr>\
-<tr><th align=left>Limor Fried and Ladyada</th><td>Adafruit BMP085 library</td></tr>\
 <tr><th align=left>Kevin Townsend</th><td>Adafruit BMP280 library</td></tr>\
-<tr><th align=left>Limor Fried and Kevin Townsend</th><td>Adafruit MPL3115A2 library</td></tr>\
 <tr><th align=left>Oliver Kraus</th><td>U8g2 LCD, OLED and eInk library</td></tr>\
 <tr><th align=left>Michael Miller</th><td>NeoPixelBus library</td></tr>\
 <tr><th align=left>Shenzhen Xin Yuan (LilyGO) ET company</th><td>TTGO T-Beam and T-Watch</td></tr>\
-<tr><th align=left>JS Foundation</th><td>jQuery library</td></tr>\
 <tr><th align=left>XCSoar team</th><td>EGM96 data</td></tr>\
-<tr><th align=left>Mike McCauley</th><td>BCM2835 C library</td></tr>\
-<tr><th align=left>Dario Longobardi</th><td>SimpleNetwork library</td></tr>\
-<tr><th align=left>Benoit Blanchon</th><td>ArduinoJson library</td></tr>\
-<tr><th align=left>flashrom.org project</th><td>Flashrom library</td></tr>\
-<tr><th align=left>Robert Wessels and Tony Cave</th><td>EasyLink library</td></tr>\
-<tr><th align=left>Oliver Jowett</th><td>Dump978 library</td></tr>\
-<tr><th align=left>Phil Karn</th><td>FEC library</td></tr>\
 <tr><th align=left>Lewis He</th><td>AXP20X library</td></tr>\
 <tr><th align=left>Bodmer</th><td>TFT library</td></tr>\
-<tr><th align=left>Michael Kuyper</th><td>Basic MAC library</td></tr>\
 <tr><th align=left>Tim Eckel and Horst Reiterer</th><td>ToneAC library</td></tr>\
+<tr><th align=left>Jan Gromes et al</th><td>RadioLib</td></tr>\
 <tr><th align=left>Moshe Braner</th><td>Collision algorithm for circling aircraft</td></tr>\
+<tr><th align=left>Moshe Braner</th><td>Optimized ADS-B decoding</td></tr>\
+<tr><th align=left>And many others</th><td>contributing open source</td></tr>\
 </table>\
 <hr>\
 Copyright (C) 2015-2021 &nbsp;&nbsp;&nbsp; Linar Yusupov\
@@ -380,18 +368,18 @@ void settingsbackup()
 {
     if (! SPIFFS_is_mounted)
         return;
-    if (! SPIFFS.exists("/settings.txt"))
-        save_settings_to_file(false);
+    if (! SPIFFS.exists("/settings.txt"))    // if there is no settings.txt file yet
+        save_settings_to_file(false);        //     then write one
     if (! SPIFFS.exists("/settings.txt")) {
         server.send(500, textplain, "failed to write settings.txt");
         return;
     }
-    if (SPIFFS.exists("/settingb.txt"))
-        SPIFFS.remove("/settingb.txt");
+    if (SPIFFS.exists("/settingb.txt"))      // if an older backup exists
+        SPIFFS.remove("/settingb.txt");      //     then delete it
     SPIFFS.rename("/settings.txt","/settingb.txt");
-    save_settings_to_file(false);
+    save_settings_to_file(false);            // if any error, this tries to delete the file
     if (! SPIFFS.exists("/settings.txt")) {     // save_settings_to_file() failed
-        SPIFFS.rename("/settingb.txt","/settings.txt");
+        SPIFFS.rename("/settingb.txt","/settings.txt");   // restore the original file
         server.send(500, textplain, "failed to make a copy of settings.txt");
         return;
     }
@@ -399,7 +387,7 @@ void settingsbackup()
       PSTR("<html><p align=center><h3 align=center>Copied settings.txt to settingb.txt</h3></p></html>"));
 }
 
-void settingsreboot(int status, const char *msg)
+void reboot_or_shutdown(int status, const char *msg, bool do_reboot)
 {
   close_logs();
   char buf[440];
@@ -408,19 +396,23 @@ void settingsreboot(int status, const char *msg)
 <head>\
 <meta http-equiv='refresh' content='30; url=/'>\
 <meta name='viewport' content='width=device-width, initial-scale=1'>\
-<title>Restarting...</title>\
+<title>%s...</title>\
 </head>\
 <body>\
 <p align=center><h3 align=center>%s</h3></p>\
-<p align=center><h3 align=center>Restart is in progress, please wait...</h3></p>\
+<p align=center><h3 align=center>%s...</h3></p>\
 </body>\
-</html>"), msg);
+</html>"), do_reboot? "Restarting" : "Shutting down", msg, do_reboot? "Restart is in progress, please wait" : "Shutting down");
   server.send(status, texthtml, buf);
   SoC->WDT_fini();
   if (SoC->Bluetooth_ops) { SoC->Bluetooth_ops->fini(); }
-  //EEPROM_store();
-  delay(2000);
-  reboot();
+  if (do_reboot) {
+      delay(1500);
+      reboot();
+  } else {
+      delay(500);
+      shutdown(SOFTRF_SHUTDOWN_NONE);
+  }
 }
 
 void settingsswap()
@@ -433,19 +425,19 @@ void settingsswap()
         save_settings_to_file(true);
     if (! SPIFFS.exists("/settings.txt")) {
         SPIFFS.rename("/settingb.txt","/settings.txt");
-        settingsreboot(500, "no settings.txt and cannot create one, restored settingb.txt");
+        reboot_or_shutdown(500, "no settings.txt and cannot create one, restored settingb.txt", true);
         return;
     }
     SPIFFS.rename("/settingb.txt","/settingt.txt");
     SPIFFS.rename("/settings.txt","/settingb.txt");
     SPIFFS.rename("/settingt.txt","/settings.txt");
-    load_settings_from_file();             // test the new settings file
-    if (SPIFFS.exists("/settings.txt")) {  // load_settings_from_file() did not fail
-        settingsreboot(200, "swapped settings.txt & settingb.txt");
+    load_settings_from_file();               // test the new settings file
+    if (SPIFFS.exists("/settings.txt")) {    // load_settings_from_file() did not fail
+        reboot_or_shutdown(200, "swapped settings.txt & settingb.txt", true);
     } else {
         SPIFFS.remove("/settings.txt");   // former settingb.txt
         SPIFFS.rename("/settingb.txt","/settings.txt");
-        settingsreboot(500, "invalid settingb.txt, restored settings.txt");
+        reboot_or_shutdown(500, "invalid settingb.txt, restored settings.txt", true);
     }
 }
 
@@ -664,8 +656,9 @@ void handleSettings() {
   offset += len;
   size -= len;
 
-  /* Radio specific part 1 */
-  if (hw_info.rf == RF_IC_SX1276 || hw_info.rf == RF_IC_SX1262) {
+  /* Part 1 - no longer Radio specific */
+  //if (hw_info.rf == RF_IC_SX1276 || hw_info.rf == RF_IC_SX1262)
+  {
     snprintf_P ( offset, size,
       PSTR("\
 <tr>\
@@ -684,16 +677,18 @@ void handleSettings() {
 //     RF_PROTOCOL_LEGACY, legacy_proto_desc.name,
     (settings->rf_protocol == RF_PROTOCOL_LATEST ? "selected" : ""),
      RF_PROTOCOL_LATEST, "Latest",
-    (settings->rf_protocol == RF_PROTOCOL_OGNTP ? "selected" : ""),
-     RF_PROTOCOL_OGNTP, ogntp_proto_desc.name,
-    (settings->rf_protocol == RF_PROTOCOL_PAW ? "selected" : ""),
-     RF_PROTOCOL_P3I, paw_proto_desc.name,
     (settings->rf_protocol == RF_PROTOCOL_FANET ? "selected" : ""),
      RF_PROTOCOL_FANET, fanet_proto_desc.name,
     (settings->rf_protocol == RF_PROTOCOL_ADSL ? "selected" : ""),
-     RF_PROTOCOL_ADSL, adsl_proto_desc.name
+     RF_PROTOCOL_ADSL, adsl_proto_desc.name,
+    (settings->rf_protocol == RF_PROTOCOL_PAW ? "selected" : ""),
+     RF_PROTOCOL_P3I, paw_proto_desc.name,
+    (settings->rf_protocol == RF_PROTOCOL_OGNTP ? "selected" : ""),
+     RF_PROTOCOL_OGNTP, ogntp_proto_desc.name
     );
-  } else {
+  }
+#if 0
+   else {
     snprintf_P ( offset, size,
       PSTR("\
 <tr>\
@@ -711,6 +706,7 @@ void handleSettings() {
      "UNK"))))
     );
   }
+#endif
   len = strlen(offset);
   offset += len;
   size -= len;
@@ -1276,9 +1272,9 @@ void handleRoot() {
       strcpy(str_vusb,"????");
 
   char special_s[88];
-  if (settings->rx1090 != ADSB_RX_NONE && ! rx1090found) {
-      strcpy(special_s, "<tr><th align=left>ADS-B receiver not present</th></tr>");
-  } else if (settings->rx1090 != ADSB_RX_NONE || settings->gdl90_in != DEST_NONE) {
+  if (rx1090found == 2) {
+      strcpy(special_s, "<tr><th align=left>ADS-B receiver not found</th></tr>");
+  } else if (rx1090found == 1 || settings->gdl90_in != DEST_NONE) {
       snprintf(special_s, 88,
          "<tr><th align=left>ADS-B Packets</th><td>&nbsp;</td><td align=right>%d</td></tr>",
          adsb_packets_counter);
@@ -1286,6 +1282,10 @@ void handleRoot() {
       snprintf(special_s, 88,
          "<tr><th align=left>FANET Packets</th><td>&nbsp;</td><td align=right>%d</td></tr>",
          fanet_packets_counter);
+  } else if (avg_freq_err != 0) {
+      snprintf(special_s, 88,
+         "<tr><th align=left>avg freq err:</th><td>&nbsp;</td><td align=right>%d</td></tr>",
+         avg_freq_err/1000);
   } else {
       special_s[0] = '\0';
   }
@@ -1327,7 +1327,10 @@ void handleRoot() {
    <td align=center><h2>SoftRF status</h2></td>\
    <td align=center><input type=button onClick=\"location.href='/about'\" value='About'></td>\
   </tr>\
-  <tr><td>&nbsp;</td><th align=center>(%s)</th><td>&nbsp;</td></tr>\
+  <tr>\
+   <td align=center><input type=button onClick=\"location.href='/shutdown'\" value='Shut Down'></td>\
+   <th align=center>(%s)</th><td>&nbsp;</td>\
+  </tr>\
  </table>\
  <table width=100%%>\
   <tr><th align=left>Device ID</th><td align=right>%06X</td></tr>\
@@ -1542,7 +1545,7 @@ void handleInput() {
       server.send(500, textplain, "cannot save the new settings file");
       return;
   }
-  settingsreboot(200, "New settings saved.");
+  reboot_or_shutdown(200, "New settings saved.", true);
 }
 
 void handleNotFound() {
@@ -2279,7 +2282,12 @@ void Web_setup()
 
   server.on ( "/reboot", []() {
     Serial.println(F("Rebooting from web page..."));
-    settingsreboot(200, "");
+    reboot_or_shutdown(200, "", true);
+  } );
+
+  server.on ( "/shutdown", []() {
+    Serial.println(F("Shutting down from web page..."));
+    reboot_or_shutdown(200, "", false);
   } );
 
   server.on ( "/about", []() {
@@ -2288,7 +2296,7 @@ void Web_setup()
 
   server.on ( "/show", []() {
     // put custom code here for debugging, for example:
-    if (settings->rx1090)
+    if (settings->rx2_type == ADSB_RX_GNS5892)
         show_zone_stats();
   } );
 

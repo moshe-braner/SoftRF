@@ -906,7 +906,7 @@ void logCloseTraffic()
         if (settings->logflight != FLIGHT_LOG_TRAFFIC_ALL) {    // only close
             if (fop->airborne == 0)
                 continue;
-            if (fop->adj_distance > 1000  // meters, adjusted for altitude difference
+            if (fop->adj_distance > 1000.0f  // meters, adjusted for altitude difference
                     && fop->alarm_level == ALARM_LEVEL_NONE)
                 continue;
             if (OurTime > fop->timestamp + 3 /*seconds*/ )
@@ -932,12 +932,12 @@ static float inv_cos_lat = 1.4142;
 
 float CosLat()
 {
-  static float oldlat = 45.0;
+  static float oldlat = 45.0f;
   float latitude = ThisAircraft.latitude;
-  if (fabs(latitude-oldlat) > 0.3) {
+  if (fabs(latitude-oldlat) > 0.3f) {
     cos_lat = cos(D2R*latitude);
-    if (cos_lat > 0.01)
-        inv_cos_lat = 1.0 / cos_lat;
+    if (cos_lat > 0.01f)
+        inv_cos_lat = 1.0f / cos_lat;
     oldlat = latitude;
   }
   return cos_lat;
@@ -958,14 +958,14 @@ void Calc_Traffic_Distances(container_t *cip)
 {
     cip->alt_diff = cip->altitude - ThisAircraft.altitude;
     /* use an approximation for distance & bearing between 2 points */
-    float y = 111300.0 * (cip->latitude - ThisAircraft.latitude);     // meters
-    float x = 111300.0 * (cip->longitude - ThisAircraft.longitude) * CosLat(/*ThisAircraft.latitude*/);
+    float y = 111300.0f * (cip->latitude - ThisAircraft.latitude);     // meters
+    float x = 111300.0f * (cip->longitude - ThisAircraft.longitude) * CosLat(/*ThisAircraft.latitude*/);
     cip->dx = (int32_t) x;
     cip->dy = (int32_t) y;
     cip->distance = hypot(x, y);   /* meters  */
     cip->bearing = R2D * atan2(x, y);         /* degrees from ThisAircraft to fop */
     if (cip->bearing < 0)
-        cip->bearing += 360;
+        cip->bearing += 360.0f;
 }
 
 // compute and stash in the stash struct
@@ -974,14 +974,14 @@ void Stash_Traffic_Distances(ufo_t *fop)
     stash.alt_diff = fop->altitude - ThisAircraft.altitude;
     /* use an approximation for distance & bearing between 2 points */
     float x, y;
-    y = 111300.0 * (fop->latitude  - ThisAircraft.latitude);         /* meters */
-    x = 111300.0 * (fop->longitude - ThisAircraft.longitude) * CosLat(/*ThisAircraft.latitude*/);
+    y = 111300.0f * (fop->latitude  - ThisAircraft.latitude);         /* meters */
+    x = 111300.0f * (fop->longitude - ThisAircraft.longitude) * CosLat(/*ThisAircraft.latitude*/);
     stash.dx = (int32_t) x;
     stash.dy = (int32_t) y;
     stash.distance = hypot(x, y);                 /* meters  */
     stash.bearing = R2D * atan2(x, y);            /* degrees from ThisAircraft to fop */
     if (stash.bearing < 0)
-        stash.bearing += 360;
+        stash.bearing += 360.0f;
 }
 
 // copy from the stash struct to a container_t struct
@@ -1483,7 +1483,15 @@ void CopyTraffic(container_t *cip, ufo_t *fop, const char *callsign, size_t cs_l
     if (fop->relayed)                           // if relayed by others
         cip->timerelayed = fop->timestamp;      // postpone relaying by us
 
-    cip->rssi = RF_last_rssi;
+    //cip->rssi = RF_last_rssi;
+    // compute a running avg over time:
+    if (cip->rssi == 0) {            // first time
+        cip->rssi = RF_last_rssi;
+    } else {
+        int rssi = 7 * (int) RF_last_rssi + (int) cip->rssi;
+        rssi >>= 3;
+        cip->rssi = (int8_t) rssi;
+    }
 
     // if callsign was passed, copy it into Container[]
     bool callsign_passed = (callsign && callsign[0] != '\0' && callsign[0] != ' ');
@@ -1652,6 +1660,8 @@ void AddTraffic(ufo_t *fop, const char *callsign, size_t cs_len)
             report_landed_out(fop);
         }
 
+        if (fop->protocol == RF_PROTOCOL_FANET && fop->airborne == 0)
+            fop->altitude = cip->altitude;           // ground tracking: keep last known alt
         CopyTraffic(cip, fop, callsign, cs_len);
         Calc_Traffic_Distances(cip);
         // Now can update alarm_level
@@ -1672,6 +1682,14 @@ void AddTraffic(ufo_t *fop, const char *callsign, size_t cs_len)
         cip = &Container[i];
         //*cip = EmptyContainer;
         EmptyContainer(cip);
+          /* ensures that:
+              fop->addr = 0;
+              fop->alert = 0;
+              fop->alarm_level = 0;
+              fop->alert_level = 0;
+              fop->prevtime_ms = 0;
+              etc...
+           */
         CopyTraffic(cip, fop, callsign, cs_len);
         Calc_Traffic_Distances(cip);
         Traffic_Update(cip);
@@ -1783,29 +1801,44 @@ Serial.println("RF loopback is detected");     // seen on the sx1262?
 //#if defined(INCLUDE_FNF)
 #if 0
     /* Send raw FANET frame as #FNF to XCGuide (if connected via BLE with high MTU).
-     * Use RF_last_rx_len (actual LoRa received length) not rx_size (fixed struct size),
+     * Use RF_last_rx_len (actual LoRa received length) not the fixed struct size,
      * since FANET types 2/3 are variable-length. */
     if (rf_protocol == RF_PROTOCOL_FANET && FNF_dest != DEST_NONE)
         NMEA_FNF_Out(fo_raw, rx_size);
 #endif
 
-    EmptyFO(&fo);    /* to ensure no data from past packets remains in any field */
 
-    if (protocol_decode == NULL) {
+    if (RF_last_protocol != RF_PROTOCOL_ADSB_1090)
+        EmptyFO(&fo);    /* to ensure no data from past packets remains in any field */
+    if (RF_last_from_add_on_radio) {        // packet came from add-on radio
+        if (add_on_radio_decode == NULL) {
+//Serial.println("add_on_radio_decode is null");
+            return;
+        }
+if (settings->debug_flags & DEBUG_DEEPER2)
+Serial.println("calling add_on_radio_decode");
+        if (((*add_on_radio_decode)((void *) fo_raw, &ThisAircraft, &fo)) == false)
+            return;
+        // note: if add_on_radio_decode is ADS-B then it always returns false
+        //       since is inserts data into the traffic table directly
+    } else {
+        if (protocol_decode == NULL) {
 //Serial.println("protocol_decode is null");
-        return;
+            return;
+        }
+        if (((*protocol_decode)((void *) fo_raw, &ThisAircraft, &fo)) == false)
+            return;
     }
-
-    if (((*protocol_decode)((void *) fo_raw, &ThisAircraft, &fo)) == false)
-        return;
 
     if (fo.tx_type == TX_TYPE_NONE)   // not ADS-B or other external sources
         fo.tx_type = TX_TYPE_FLARM;   // may actually be OGNTP or P3I or FANET...
 
+#if !defined(EXCLUDE_UAT978)
     if (fo.protocol == RF_PROTOCOL_ADSB_UAT)
 //  ||  fo.protocol == RF_PROTOCOL_ADSB_1090)
         AddTraffic(&fo, fo_callsign, (size_t) (CALLSIGN_LEN-1));
     else
+#endif
         AddTraffic(&fo, (char *) NULL, (size_t) 0);
 }
 
@@ -1833,7 +1866,7 @@ void Traffic_setup()
   load_range_stats();
 
 #if defined(USE_SD_CARD)
-    if (settings->rx1090
+    if (settings->rx2_type != ADSB_RX_NONE
     && (settings->debug_flags & DEBUG_DEEPER)
     && (settings->nmea_d || settings->nmea2_d))
         SD_log("$PSADX,addr,tx_type,maxrssirelalt,mindist,mindistrssi,maxrssi\r\n");
@@ -1869,7 +1902,7 @@ void Traffic_loop()
         // expire non-directional targets early
         uint32_t expiration_time = (fop->tx_type <= TX_TYPE_S)? NONDIR_EXPIRATION : ENTRY_EXPIRATION_TIME;
 
-        if (OurTime <= fop->timestamp + expiration_time) {
+        if (RF_time <= fop->timestamp + expiration_time) {
 
           if ((RF_time - fop->timestamp) >= TRAFFIC_VECTOR_UPDATE_INTERVAL)
               continue;
@@ -1920,6 +1953,9 @@ if (fop->protocol == RF_PROTOCOL_ADSB_1090 && (settings->debug_flags & DEBUG_DEE
     Serial.print(" max RSSI: ");
     Serial.println(fop->maxrssi);
   }
+} else {
+    Serial.print("expiring: ");
+    Serial.println(fop->addr, HEX);
 }
           sample_range(fop);
 
@@ -1927,19 +1963,12 @@ if (fop->protocol == RF_PROTOCOL_ADSB_1090 && (settings->debug_flags & DEBUG_DEE
           //    priority_relay = 0;
 
           // EmptyContainer(fop);
-          fop->addr = 0;
+          fop->addr = 0;              // marks as an empty slot
 
 #if defined(INCLUDE_ES1090)
           maxcprdiff_used = maxcprdiff_set;       // cancel reduced ADS-B range
 #endif
 
-          /* implied by empty:
-          fop->addr = 0;
-          fop->alert = 0;
-          fop->alarm_level = 0;
-          fop->alert_level = 0;
-          fop->prevtime_ms = 0;
-          etc... */
         }
       }
     }
@@ -2052,20 +2081,38 @@ void ClearExpired()
 // Called from NMEA_export() every second, and from some other places.
 int Traffic_Count()
 {
+  static uint32_t when_reported = 0;
+  bool report = false;
+  if ((settings->debug_flags & 0x10000) && millis() > when_reported + 6700) {
+      report = true;
+      Serial.println("Traffic table:");
+      when_reported = millis();
+  }
   int count = 0;
   adsb_acfts = 0;
   fanet_acfts = 0;
   int rssimax = -126;
   for (int i=0; i < MAX_TRACKING_OBJECTS; i++) {
-    if (Container[i].addr) {
-      count++;
+    uint32_t addr = Container[i].addr;
+    if (addr) {
       uint8_t protocol = Container[i].protocol;
+      if (report) {
+          Serial.print("  [");
+          Serial.print(i);
+          Serial.print("] ");
+          Serial.print(addr, HEX);
+          Serial.print(" prot=");
+          Serial.print(protocol);
+          Serial.print(" millis=");
+          Serial.println(Container[i].gnsstime_ms);
+      }
+      count++;
       if (protocol == RF_PROTOCOL_ADSB_1090 || protocol == RF_PROTOCOL_GDL90) {
           ++adsb_acfts;
-      } else if (protocol == RF_PROTOCOL_FANET) {
-          ++fanet_acfts;
       } else {
-          int rssi = Container[i].rssi;
+          if (protocol == RF_PROTOCOL_FANET)
+              ++fanet_acfts;
+          int rssi = Container[i].rssi;  // now running-avg-over-time rssi
           if (rssi < 0) {
               if (rssi > rssimax)
                   rssimax = rssi;

@@ -72,41 +72,9 @@ uint32_t GNSSTimeSyncMarker = 0;
 volatile unsigned long PPS_TimeMarker = 0;
 
 #if defined(ESP32)
-static uint8_t get_pps_pin()
-{
-    if (hw_info.model == SOFTRF_MODEL_PRIME_MK3)
-        return SOC_GPIO_PIN_S3_GNSS_PPS;
-    if (hw_info.model == SOFTRF_MODEL_PRIME_MK2) {
-        if (settings->gnss_pins == EXT_GNSS_NONE) {
-            if (hw_info.revision >= 8 || settings->ppswire)
-                return SOC_GPIO_PIN_TBEAM_V08_PPS;
-        } else if (settings->ppswire == 1) {
-            // does not happen since settings.cpp Adjust_Settings() converts that to VP
-            if (hw_info.revision < 8) {
-                if (settings->gnss_pins == EXT_GNSS_39_4)
-                    return SOC_GPIO_PIN_VOICE;   // pin 25 for PPS - VP is used for rx
-                if (settings->baudrate2 != BAUD_DEFAULT) {
-                    // if VP is used for aux serial, use pin 25 for PPS if possible
-                    if (settings->gnss_pins == EXT_GNSS_13_2)
-                        return SOC_GPIO_PIN_VOICE;
-                    return SOC_UNUSED_PIN;
-                }
-            } else {   // hw_info.revision >= 8
-                if (settings->sd_card == SD_CARD_13_VP) {
-                    if (settings->voice == VOICE_OFF && settings->strobe == STROBE_OFF)
-                        return SOC_GPIO_PIN_VOICE;   // pin 25 for PPS
-                    return SOC_UNUSED_PIN;
-                }
-            }
-            return Serial0AltRxPin;     // "VP" pin used for external GNSS PPS
-        } else if (settings->ppswire) {
-            return settings->ppswire;   // specifies actual GPIO number
-        }
-    }
-    return SOC_UNUSED_PIN;
-}
+static inline uint8_t get_pps_pin() { return ESP_gnss_pps_pin; }
 #else
-static uint8_t get_pps_pin() { return SOC_GPIO_PIN_GNSS_PPS; }
+static inline uint8_t get_pps_pin() { return SOC_GPIO_PIN_GNSS_PPS; }
 #endif
 
 const gnss_chip_ops_t *gnss_chip = NULL;
@@ -1454,6 +1422,22 @@ static gnss_id_t ag33_probe()
 
 extern const gnss_chip_ops_t ag33_ops;
 
+#define AG33_WAKE_US  600
+
+/* On the T1000-E the AG33 chip mostly sleeps and does not hear commands */
+/* Wake the chip's CPU with CR LF, then send cmd inside its listen window. */
+static void ag33_send(const char *cmd)
+{
+  Serial_GNSS_Out.write("\r\n");
+  GNSS_FLUSH();                    // nRF52 Uart::flush() waits for TX end
+  delayMicroseconds(AG33_WAKE_US);
+  Serial_GNSS_Out.write(cmd);
+  GNSS_FLUSH();
+  delay(250);
+  while (Serial_GNSS_In.available() > 0) { Serial_GNSS_In.read(); }
+  // TBD: check the responses from the AG33
+}
+
 static bool ag33_setup()
 {
 #if !defined(EXCLUDE_LOG_GNSS_VERSION)
@@ -1526,27 +1510,31 @@ static bool ag33_setup()
 
   if (settings->band == RF_BAND_IN) {
     /* GPS + GLONASS + Galileo + NAVIC  + QZSS */
-    Serial_GNSS_Out.write("$PAIR066,1,1,1,0,1,1*3B\r\n");       delay(250);
+    ag33_send("$PAIR066,1,1,1,0,1,1*3B\r\n");
   } else {
     /* GPS + GLONASS + Galileo + BeiDou + QZSS */
-    Serial_GNSS_Out.write("$PAIR066,1,1,1,1,1,0*3B\r\n");       delay(250);
+    ag33_send("$PAIR066,1,1,1,1,1,0*3B\r\n");
   }
 
-  Serial_GNSS_Out.write("$PAIR062,0,1*3F\r\n");   /* GGA 1s */  delay(250);
-  Serial_GNSS_Out.write("$PAIR062,4,1*3B\r\n");   /* RMC 1s */  delay(250);
+  ag33_send("$PAIR062,0,1*3F\r\n");   /* GGA 1s */
+  ag33_send("$PAIR062,4,1*3B\r\n");   /* RMC 1s */
 
-  Serial_GNSS_Out.write("$PAIR062,1,0*3F\r\n");   /* GLL OFF */ delay(250);
+  ag33_send("$PAIR062,1,0*3F\r\n");   /* GLL OFF */
   if ((settings->nmea_g | settings->nmea2_g) & NMEA_G_GSA)
-      { Serial_GNSS_Out.write("$PAIR062,2,1*3D\r\n"); /* GSA 1s */  delay(250); }
+      ag33_send("$PAIR062,2,1*3D\r\n"); /* GSA 1s */
   else
-      { Serial_GNSS_Out.write("$PAIR062,2,0*3C\r\n"); /* GSA OFF */  delay(250); }
+      ag33_send("$PAIR062,2,0*3C\r\n"); /* GSA OFF */
   if ((settings->nmea_g | settings->nmea2_g) & NMEA_G_GSV)
-      { Serial_GNSS_Out.write("$PAIR062,3,4*3D\r\n");   /* GSV 4s */ delay(250); }
+      ag33_send("$PAIR062,3,4*39\r\n");   /* GSV 4s */
   else
-      { Serial_GNSS_Out.write("$PAIR062,3,0*3D\r\n");   /* GSV OFF */ delay(250); }
-  Serial_GNSS_Out.write("$PAIR062,5,0*3B\r\n");   /* VTG OFF */ delay(250);
-  Serial_GNSS_Out.write("$PAIR062,6,0*38\r\n");   /* ZDA OFF */ delay(250);
-  delay(250);
+      ag33_send("$PAIR062,3,0*3D\r\n");   /* GSV OFF */
+  if ((settings->nmea_g | settings->nmea2_g) & NMEA_G_GST)
+      ag33_send("$PAIR062,8,1*37\r\n");   /* GST 1s */
+  else
+      ag33_send("$PAIR062,8,0*36\r\n");   /* GST OFF */
+  ag33_send("$PAIR062,5,0*3B\r\n");   /* VTG OFF */
+  ag33_send("$PAIR062,6,0*38\r\n");   /* ZDA OFF */
+  //delay(250);
 
   /*
    * 0 = Normal mode
@@ -1562,15 +1550,15 @@ static bool ag33_setup()
    * dynamic range and vertical acceleration at different flight phases
    * (for example, hovering and cruising)
    */
-  Serial_GNSS_Out.write("$PAIR080,0*2E\r\n"); /* Normal Mode */ delay(250);
+  ag33_send("$PAIR080,0*2E\r\n"); /* Normal Mode */
 
   // https://github.com/lyusupov/SoftRF/commit/7b4ad4d61907eefd49c72efa2e9590b04c83e721
-  Serial_GNSS_Out.write("$PAIR154,0*26\r\n");     /* RLM OFF */ delay(250);
+  ag33_send("$PAIR154,0*26\r\n");     /* RLM OFF */
 
 #if 0
   if (hw_info.model == SOFTRF_MODEL_CARD) {
     /* Synchronizes PPS pulse with NMEA */
-    Serial_GNSS_Out.write("$PAIR751,1*3D\r\n"); delay(250);
+    ag33_send("$PAIR751,1*24\r\n");
 
     ag33_ops.gga_ms = 350;
     ag33_ops.rmc_ms = 360;
@@ -1596,7 +1584,7 @@ const gnss_chip_ops_t ag33_ops = {
   ag33_setup,
   ag33_loop,
   ag33_fini,
-  90 /* GGA */, 100 /* RMC */
+  50 /* GGA */, 60 /* RMC */    // was 90, 100
 };
 #endif /* EXCLUDE_GNSS_AG33 */
 
@@ -1917,11 +1905,7 @@ byte GNSS_setup() {
   if (gnss_chip) gnss_chip->setup();
 
   uint8_t pps_pin = get_pps_pin();
-  if (pps_pin != SOC_UNUSED_PIN
-#if defined(ESP32)
-   && ESP32_pin_reserved(pps_pin, false, "GNSS PPS") == false
-#endif
-   ) {
+  if (pps_pin != SOC_UNUSED_PIN) {
       //bool rising = true;
       //if (gnss_id == GNSS_MODULE_U7) {
       //    if (ublox_query(0x06, 0x31, 2000) == true) {       // CFG-TP5
@@ -1929,6 +1913,15 @@ byte GNSS_setup() {
       //        rising = ((GNSSbuf[28] & 0x40) != 0);
       //    }
       //}
+#if defined(ARDUINO_ARCH_NRF52)
+      /*
+       * X1: The AG3335 PPS reaches P0.04 through a high impedance.
+       *     With the internal pull-down (~13k) it never reads high
+       */
+      if (hw_info.model == SOFTRF_MODEL_CARD_MK3)
+        pinMode(pps_pin, INPUT);
+      else
+#endif
       pinMode(pps_pin, INPUT_PULLDOWN);
 #if !defined(NOT_AN_INTERRUPT)
       attachInterrupt(digitalPinToInterrupt(pps_pin), SoC->GNSS_PPS_handler, RISING);

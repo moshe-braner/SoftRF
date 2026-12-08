@@ -49,7 +49,9 @@
 #if defined(LED_STATE_ON)
 #undef  LED_STATE_ON
 #endif /* LED_STATE_ON */
-#define LED_STATE_ON            (hw_info.model == SOFTRF_MODEL_CARD ? HIGH : LOW)
+#define LED_STATE_ON            (hw_info.model == SOFTRF_MODEL_CARD     || \
+                                 hw_info.model == SOFTRF_MODEL_CARD_MK3  ? \
+                                 HIGH : LOW)
 
 #define USE_TINYUSB
 #define USBCON
@@ -78,6 +80,7 @@ enum nRF52_board_id {
   NRF52_LILYGO_TECHO_REV_2,     /* 2021-3-26 */
   NRF52_LILYGO_TECHO_PLUS,      /* 2025 */
   NRF52_SEEED_T1000E,
+  NRF52_SEEED_X1,
   NRF52_ELECROW_TN_M1,
   NRF52_ELECROW_TN_M3,
   NRF52_ELECROW_OTHER,          // older M1 or M3 with "ELECROW"
@@ -139,12 +142,18 @@ struct rst_info {
 #define DRV2605_ADDRESS       (0x5A)
 #define MPU9250_ADDRESS       (0x68)
 #define ICM20948_ADDRESS      (0x68)
+#define ICM20948_ADDRESS_ALT  (0x69)
 #define BME280_ADDRESS        (0x77)
 #define BHI260AP_ADDRESS_L    (0x28)
 #define BHI260AP_ADDRESS_H    (0x29)
 #define AHT20_ADDRESS         (0x38)
 #define SC7A20H_ADDRESS_L     (0x18)
 #define SC7A20H_ADDRESS_H     (0x19)
+#define BMM350_ADDRESS        (0x14)
+#define SPA06_ADDRESS         (0x77) /* SDO = HIGH */
+#define SGM41562_ADDRESS      (0x03)
+#define LSM6DSO_ADDRESS       (0x6A)
+#define YSN8900_ADDRESS       (0x32)
 
 #define MIDI_CHANNEL_TRAFFIC  1
 #define MIDI_CHANNEL_VARIO    2
@@ -346,6 +355,92 @@ struct rst_info {
 /* misc. */
 #define SOC_GPIO_PIN_T1000_MCU_RESET  _PINNUM(0, 18) // P0.18
 
+
+/************** Meshtracker X1 section *************/
+
+/* Peripherals */
+#define SOC_GPIO_PIN_CONS_X1_RX    _PINNUM(0, 17) // P0.17
+#define SOC_GPIO_PIN_CONS_X1_TX    _PINNUM(0, 16) // P0.16
+
+/* AG3335MN, L1 + L5 */
+#define SOC_GPIO_PIN_GNSS_X1_RX    _PINNUM(0, 14) // P0.14
+#define SOC_GPIO_PIN_GNSS_X1_TX    _PINNUM(0, 13) // P0.13
+
+#define SOC_GPIO_PIN_GNSS_X1_PPS   _PINNUM(0,  4) // P0.04 <<< T1000E does not have
+#define SOC_GPIO_PIN_GNSS_X1_EN    _PINNUM(1, 11) // P1.11 active HIGH
+#define SOC_GPIO_PIN_GNSS_X1_RST   _PINNUM(0,  8) // P0.08 active HIGH  <<< different pin from T1000E
+#define SOC_GPIO_PIN_GNSS_X1_VRTC  _PINNUM(1, 13) // P1.13 VRTC EN  <<< different pin from T1000E
+#define SOC_GPIO_PIN_GNSS_X1_SINT  _PINNUM(0, 30) // P0.30 SLEEP Interrupt  <<< different pin from T1000E
+#define SOC_GPIO_PIN_GNSS_X1_RINT  _PINNUM(0, 29) // P0.29 RTC Interrupt  <<< different pin from T1000E
+
+/* LR2021 SPI <<< same pins as T1000E */
+#define SOC_GPIO_PIN_X1_MOSI       _PINNUM(1,  9) // P1.09
+#define SOC_GPIO_PIN_X1_MISO       _PINNUM(1,  8) // P1.08
+#define SOC_GPIO_PIN_X1_SCK        _PINNUM(0, 11) // P0.11
+#define SOC_GPIO_PIN_X1_SS         _PINNUM(0, 12) // P0.12
+
+/* LR2021 */
+#define SOC_GPIO_PIN_X1_RST        _PINNUM(1, 10) // P1.10
+#define SOC_GPIO_PIN_X1_DIO8       _PINNUM(1,  1) // P1.01  <<< rather than DIO9
+#define SOC_GPIO_PIN_X1_BUSY       _PINNUM(0,  7) // P0.07
+
+/* I2C #0 (SPA06, LSM6DSO, BMM350) */
+#define SOC_GPIO_PIN_X1_SDA        _PINNUM(1, 15) // P1.15
+#define SOC_GPIO_PIN_X1_SCL        _PINNUM(1, 14) // P1.14
+
+/* I2C #1 (YSN8900 RTC) */
+#define SOC_GPIO_PIN_X1_RTC_SDA    _PINNUM(0, 26) // P0.26
+#define SOC_GPIO_PIN_X1_RTC_SCL    _PINNUM(0, 27) // P0.27
+#define SOC_GPIO_PIN_X1_RTC_EN     _PINNUM(0,  9) // P0.09
+#define SOC_GPIO_PIN_X1_RTC_INT    _PINNUM(0, 31) // P0.31
+
+/* button <<< same as T1000E */
+#define SOC_GPIO_PIN_X1_BUTTON     _PINNUM(0,  6) // P0.06 Key IO, must be configured as input_pulldown
+
+/* LED */
+#define SOC_GPIO_LED_X1_RED        _PINNUM(0,  3) // P0.03 active HIGH <<< same as T1000E
+#define SOC_GPIO_LED_X1_GREEN      _PINNUM(0, 24) // P0.24 active HIGH <<< same as T1000E
+#define SOC_GPIO_LED_X1_BLUE       _PINNUM(0, 28) // P0.28 active HIGH <<< added new color
+
+/* ADC */
+#define SOC_GPIO_PIN_X1_BATTERY    _PINNUM(0,  2) // P0.02 Battery <<< same as T1000E
+#define SOC_GPIO_PIN_X1_VBAT_EN    _PINNUM(1,  6) // P1.06
+
+#define SOC_ADC_X1_VOLTAGE_DIV     (2.0F) // 100K + 100K voltage divider on VBAT
+
+/* SGM40571 battery charger */
+#define SOC_GPIO_PIN_X1_CHG_VUSB   _PINNUM(0,  5) // P0.05 <<< same as T1000E?
+#define SOC_GPIO_PIN_X1_CHG_STATUS _PINNUM(1,  3) // P1.03 <<< same as T1000E
+#define SOC_GPIO_PIN_X1_CHG_DONE   _PINNUM(1,  4) // P1.04 <<< same as T1000E
+
+/* buzzer */
+#define SOC_GPIO_PIN_X1_BUZZER     _PINNUM(0, 25) // P0.25 <<< same as T1000E, but no BUZZER_EN pin
+
+/* DRV2605 */
+#define SOC_GPIO_PIN_X1_HAPTIC_EN  _PINNUM(1,  5) // P1.05
+
+/* Sensors */
+#define SOC_GPIO_PIN_X1_INT1       _PINNUM(1,  2) // P1.02 LSM6     // <<< 6-axis accelerometer (IMU)
+#define SOC_GPIO_PIN_X1_INT2       _PINNUM(1, 12) // P1.12 BMM350   // <<< 6-axis magnetometer
+                                                  // <<< no INT pin for the SPA06 temp/baro sensor
+
+/* Power control for buzzer, sensors (SPA06, LSM6, BMM350) and haptic (DRV2605) */
+#define SOC_GPIO_PIN_X1_3V3_EN     _PINNUM(1,  7) // P1.07 <<< same as T1000E (buzzer added here)
+
+/* GD25Q64E QSPI flash <<< same pins as T1000E */
+#define SOC_GPIO_PIN_SFL_X1_MOSI   _PINNUM(0, 21) // P0.21
+#define SOC_GPIO_PIN_SFL_X1_MISO   _PINNUM(0, 22) // P0.22
+#define SOC_GPIO_PIN_SFL_X1_SCK    _PINNUM(0, 19) // P0.19
+#define SOC_GPIO_PIN_SFL_X1_SS     _PINNUM(0, 20) // P0.20
+#define SOC_GPIO_PIN_SFL_X1_HOLD   _PINNUM(1,  0) // P1.00
+#define SOC_GPIO_PIN_SFL_X1_WP     _PINNUM(0, 23) // P0.23
+
+#define SOC_GPIO_PIN_SFL_X1_EN     _PINNUM(0, 15) // P0.15 active HIGH <<< different from T1000E
+
+/* misc. */
+#define SOC_GPIO_PIN_X1_MCU_RESET  _PINNUM(0, 18) // P0.18 <<< same as T1000E
+
+
 /************** Thinknode M1 section *************/
 
 /* https://www.elecrow.com/download/product/CIL12901M/ThinkNode%20M1_LoRa_Meshtastic_Transceiver_DataSheet.pdf */
@@ -354,14 +449,17 @@ struct rst_info {
 #define SOC_GPIO_PIN_CONS_M1_RX   _PINNUM(0,  9) // P0.09 , No NFC
 #define SOC_GPIO_PIN_CONS_M1_TX   _PINNUM(0, 10) // P0.10 , No NFC
 
-/* L76K */
-#define SOC_GPIO_PIN_GNSS_M1_RX   _PINNUM(1,  9) // P1.09
-#define SOC_GPIO_PIN_GNSS_M1_TX   _PINNUM(1,  8) // P1.08
+/* V1: L76K,same Rx/Tx as T-Echo uses ; V2: AG3352, reverted Rx/Tx */
+#define SOC_GPIO_PIN_GNSS_M1_RX   _PINNUM(1,  8) // P1.08 V2
+#define SOC_GPIO_PIN_GNSS_M1_TX   _PINNUM(1,  9) // P1.09 V2
 
-#define SOC_GPIO_PIN_GNSS_M1_PPS  SOC_UNUSED_PIN // TBD
-#define SOC_GPIO_PIN_GNSS_M1_WKE  _PINNUM(1,  2) // P1.02
-#define SOC_GPIO_PIN_GNSS_M1_RST  _PINNUM(1,  5) // P1.05
-#define SOC_GPIO_PIN_GNSS_M1_SW   _PINNUM(1,  1) // P1.01
+#define SOC_GPIO_PIN_GNSS_M1_PPS  _PINNUM(1,  0) // P1.00 - V1.5+, NC - V1.0
+#define SOC_GPIO_PIN_GNSS_M1_SW   _PINNUM(1,  1) // P1.01 V1
+#define SOC_GPIO_PIN_GNSS_M1_EN8  _PINNUM(1,  1) // P1.01 V2 active HIGH
+#define SOC_GPIO_PIN_GNSS_M1_WKE  _PINNUM(1,  2) // P1.02 V1
+#define SOC_GPIO_PIN_GNSS_M1_VER  _PINNUM(1,  2) // P1.02 LOW for V2 (AG3352)
+#define SOC_GPIO_PIN_GNSS_M1_RST  _PINNUM(1,  5) // P1.05 V1 - LOW, V2 - HIGH
+#define SOC_GPIO_PIN_GNSS_M1_RINT _PINNUM(0, 11) // P0.11 V2
 
 /* SPI */
 #define SOC_GPIO_PIN_M1_MOSI      _PINNUM(0, 22) // P0.22
@@ -376,7 +474,7 @@ struct rst_info {
 #define SOC_GPIO_PIN_M1_BUSY      _PINNUM(0, 17) // P0.17
 
 /* E-paper */
-#define SOC_GPIO_PIN_EPD_M1_MISO  _PINNUM(0, 11) // P0.11 NC ?
+#define SOC_GPIO_PIN_EPD_M1_MISO  _PINNUM(0, 11) // P0.11 V1 - NC
 #define SOC_GPIO_PIN_EPD_M1_MOSI  _PINNUM(0, 29) // P0.29
 #define SOC_GPIO_PIN_EPD_M1_SCK   _PINNUM(0, 31) // P0.31
 #define SOC_GPIO_PIN_EPD_M1_SS    _PINNUM(0, 30) // P0.30
@@ -422,7 +520,7 @@ struct rst_info {
 #define SOC_GPIO_PIN_M1_BATTERY   _PINNUM(0,  4) // P0.04 (AIN2)
 
 /* digital input */
-#define SOC_GPIO_PIN_M1_VBAT_SEN  _PINNUM(0,  8) // P0.08
+#define SOC_GPIO_PIN_M1_VBAT_SEN  _PINNUM(0,  8) // P0.08 V1
 #define SOC_GPIO_PIN_M1_VUSB_SEN  _PINNUM(1,  3) // P1.03
 #define SOC_GPIO_PIN_M1_VGPS_SEN  _PINNUM(1,  1) // P1.01
 
@@ -504,15 +602,17 @@ struct rst_info {
 #define SOC_GPIO_LED_PCA10059_BLUE      _PINNUM(0, 12) // P0.12 (Blue)
 
 // start out with red LED while booting, may change colors later
-#define SOC_GPIO_PIN_STATUS   (hw_info.model == SOFTRF_MODEL_CARD ? SOC_GPIO_LED_T1000_RED   : \
-                               hw_info.model == SOFTRF_MODEL_POCKET  ? SOC_GPIO_LED_M3_RED   : \
-                               hw_info.model == SOFTRF_MODEL_HANDHELD ? SOC_GPIO_LED_M1_RED  : \
+#define SOC_GPIO_PIN_STATUS   (hw_info.model == SOFTRF_MODEL_CARD ? SOC_GPIO_LED_T1000_RED  : \
+                               hw_info.model == SOFTRF_MODEL_CARD_MK3 ? SOC_GPIO_LED_X1_RED : \
+                               hw_info.model == SOFTRF_MODEL_POCKET  ? SOC_GPIO_LED_M3_RED  : \
+                               hw_info.model == SOFTRF_MODEL_HANDHELD ? SOC_GPIO_LED_M1_RED : \
                                hw_info.revision == 0 ? SOC_GPIO_LED_TECHO_REV_0_RED : \
                                hw_info.revision == 1 ? SOC_GPIO_LED_TECHO_REV_1_RED : \
                                hw_info.revision == 2 ? SOC_GPIO_LED_TECHO_REV_2_RED : \
                                SOC_UNUSED_PIN /* SOC_GPIO_LED_PCA10059_STATUS */ )
 
 #define SOC_GPIO_LED_USBMSC   (hw_info.model == SOFTRF_MODEL_CARD  ? SOC_GPIO_LED_T1000_RED : \
+                               hw_info.model == SOFTRF_MODEL_CARD_MK3 ? SOC_GPIO_LED_X1_RED : \
                                hw_info.model == SOFTRF_MODEL_POCKET   ? SOC_GPIO_LED_M3_RED : \
                                hw_info.model == SOFTRF_MODEL_HANDHELD ? SOC_GPIO_LED_M1_RED : \
                                hw_info.revision == 0 ? SOC_GPIO_LED_TECHO_REV_0_RED : \
@@ -521,6 +621,7 @@ struct rst_info {
                                SOC_UNUSED_PIN /* SOC_GPIO_LED_PCA10059_RED */ )
 
 #define SOC_GPIO_LED_BLE      (hw_info.model == SOFTRF_MODEL_CARD  ? SOC_GPIO_LED_T1000_GREEN : \
+                               hw_info.model == SOFTRF_MODEL_CARD_MK3 ? SOC_GPIO_LED_X1_BLUE  : \
                                hw_info.model == SOFTRF_MODEL_POCKET ? SOC_GPIO_LED_M3_BLUE    : \
                                hw_info.model == SOFTRF_MODEL_HANDHELD ? SOC_GPIO_LED_M1_BLUE  : \
                                hw_info.revision == 0 ? SOC_GPIO_LED_TECHO_REV_0_BLUE : \
@@ -532,6 +633,8 @@ struct rst_info {
                                SOC_GPIO_PIN_GNSS_TECHO_PPS :            \
                                hw_info.model == SOFTRF_MODEL_CARD     ? \
                                SOC_GPIO_PIN_GNSS_T1000_PPS :            \
+                               hw_info.model == SOFTRF_MODEL_CARD_MK3 ? \
+                               SOC_GPIO_PIN_GNSS_X1_PPS :               \
                                hw_info.model == SOFTRF_MODEL_HANDHELD ? \
                                SOC_GPIO_PIN_GNSS_M1_PPS :               \
                                hw_info.model == SOFTRF_MODEL_POCKET   ? \
@@ -631,7 +734,7 @@ struct rst_info {
 //#define USE_TFT
 #define USE_RADIOLIB
 //#define EXCLUDE_LR11XX
-#define EXCLUDE_LR20XX
+//#define EXCLUDE_LR20XX
 #define EXCLUDE_CC1101
 #define EXCLUDE_SI443X
 #define EXCLUDE_SI446X
@@ -640,7 +743,7 @@ struct rst_info {
 //#define ENABLE_RECORDER
 //#define ENABLE_NFC
 //#define EXCLUDE_BLUETOOTH
-#else
+#else               // MBED or ZEPHYR
 #undef USE_EPAPER
 //#define EXCLUDE_BLUETOOTH
 #define USE_ARDUINOBLE
@@ -679,6 +782,7 @@ bool nRF52_onExternalPower();
 
 #if defined(USE_PWM_SOUND)
 #define SOC_GPIO_PIN_BUZZER   (nRF52_board == NRF52_SEEED_T1000E  ? SOC_GPIO_PIN_T1000_BUZZER : \
+                               nRF52_board == NRF52_SEEED_X1      ? SOC_GPIO_PIN_X1_BUZZER    : \
                                nRF52_board == NRF52_ELECROW_TN_M1 ? SOC_GPIO_PIN_M1_BUZZER    : \
                                nRF52_board == NRF52_ELECROW_TN_M3 ? SOC_GPIO_PIN_M3_BUZZER    : \
                                nRF52_board == NRF52_LILYGO_TECHO_PLUS ? SOC_GPIO_PIN_TECHO_BUZZER : \
@@ -693,6 +797,7 @@ bool nRF52_onExternalPower();
 #endif /* USE_PWM_SOUND */
 
 #define SOC_GPIO_PIN_EXT_PWR  (nRF52_board == NRF52_SEEED_T1000E  ? SOC_GPIO_PIN_T1000_CHG_PWR : \
+                               nRF52_board == NRF52_SEEED_X1      ? SOC_GPIO_PIN_X1_CHG_VUSB   : \
                                nRF52_board == NRF52_ELECROW_TN_M1 ? SOC_GPIO_PIN_M1_VUSB_SEN   : \
                                nRF52_board == NRF52_ELECROW_TN_M3 ? SOC_GPIO_PIN_M3_VUSB_SEN   : \
                                SOC_UNUSED_PIN)

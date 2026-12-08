@@ -28,9 +28,9 @@
 #include "../TrafficHelper.h"
 #include "../Wind.h"
 #include "../protocol/radio/Legacy.h"
+#include "../protocol/radio/ES1090.h"
 #include "../protocol/data/NMEA.h"
 #include "../protocol/data/GDL90.h"
-#include "../protocol/data/D1090.h"
 //#include "../protocol/data/JSON.h"
 #include "Battery.h"
 
@@ -45,10 +45,13 @@ uint8_t ground_status = GROUND_STATUS_INITIAL;
 bool eeprom_started = false;       // set to true once SoC->EEPROM_begin() returns success
 bool use_eeprom = false;           // set to true if mode & SOFTRF_MODE_EEPROM
 
+bool use_only_add_on_rx = false;   // for testing LR2021-only using an add-on LR2021
+
 bool do_alarm_demo = false;        // activated by middle button on T-Beam
 
 bool test_mode = false;            // activated by double-clicking middle button on T-Beam
                                     // - or via web interface, or via $PSRFT
+
 // Upon receiving a $PSRFT NMEA command,
 // first the variable test_mode is toggled, then
 // this is called, whether test_mode is on or off
@@ -57,7 +60,7 @@ bool test_mode = false;            // activated by double-clicking middle button
 void do_test_mode()
 {
 #if defined(ESP32)
-//    if (settings->rx1090)
+//    if (settings->rx2_type == ADSB_RX_GNS5892)
 //        gns5892_test_mode();
 #endif
 }
@@ -85,6 +88,25 @@ struct setting_minmax {
 #define NUM_MINMAX 7    // may need to manually enlarge this
 setting_minmax stgminmax[NUM_MINMAX];
 
+#define HIDE_T (1 << SOFTRF_MODEL_PRIME_MK2) // Lilygo T-Beam - has WiFi
+#define HIDE_B (1 << SOFTRF_MODEL_BADGE)     // Lilygo T-Echo
+#define HIDE_C (1 << SOFTRF_MODEL_CARD)      // Seeed Studios T1000-E
+#define HIDE_X (1 << SOFTRF_MODEL_CARD_MK3)  // Seeed Studios X1
+#define HIDE_H (1 << SOFTRF_MODEL_HANDHELD)  // Elecrow Thinknode M1
+#define HIDE_P (1 << SOFTRF_MODEL_POCKET)    // Elecrow Thinknode M3 - no file system
+#define HIDE_CPX (HIDE_C | HIDE_P | HIDE_X)  // T1000-E, X1 & M3 - no display
+#define HIDE_NRF (HIDE_B | HIDE_C | HIDE_H | HIDE_P | HIDE_X)
+#define HIDE_NRFX (HIDE_B | HIDE_C | HIDE_H | HIDE_P)          // but show on X1
+
+inline int8_t esp_only(int8_t stg_type)
+{
+#if defined(ESP32)
+    return stg_type;
+#else
+    return STG_VOID;
+#endif
+}
+
 inline int8_t wifi_only(int8_t stg_type)
 {
 #if defined(EXCLUDE_WIFI)
@@ -97,28 +119,11 @@ inline int8_t wifi_only(int8_t stg_type)
 inline int8_t epd_only(int8_t stg_type)
 {
 #if defined(USE_EPAPER)
-    return stg_type;
+    return (((1 << hw_info.model) & HIDE_CPX)? STG_VOID : stg_type);
 #else
     return STG_VOID;
 #endif
 }
-
-inline int8_t esp_only(int8_t stg_type)
-{
-#if defined(ESP32)
-    return stg_type;
-#else
-    return STG_VOID;
-#endif
-}
-
-#define HIDE_T (1 << SOFTRF_MODEL_PRIME_MK2) // Lilygo T-Beam - has WiFi
-#define HIDE_B (1 << SOFTRF_MODEL_BADGE)     // Lilygo T-Echo
-#define HIDE_C (1 << SOFTRF_MODEL_CARD)      // Seeed Studios T1000-E
-#define HIDE_H (1 << SOFTRF_MODEL_HANDHELD)  // Elecrow Thinknode M1
-#define HIDE_P (1 << SOFTRF_MODEL_POCKET)    // Elecrow Thinknode M3 - no file system
-#define HIDE_CP  (HIDE_C | HIDE_P)           // no display
-#define HIDE_NRF (HIDE_B | HIDE_C | HIDE_H | HIDE_P)
 
 // the first two chars of the label are the shorthand label, rest is the long label:
 
@@ -138,8 +143,7 @@ static void init_stgdesc()
   stgdesc[STG_ALARM]      = { "alalarm",      (char*)&settings->alarm,      STG_UINT1, 0 };
   stgdesc[STG_HRANGE]     = { "hrhrange",     (char*)&settings->hrange,     STG_UINT1, 0 };
   stgdesc[STG_VRANGE]     = { "vrvrange",     (char*)&settings->vrange,     STG_UINT1, 0 };
-  stgdesc[STG_OLD_TXPWR]  = { "tztxpower",    (char*)&settings->old_txpwr,  STG_OBSOLETE, 0 }; // old label for old coding
-  stgdesc[STG_TXPOWER]    = { "txtx_power",   (char*)&settings->txpower,    STG_INT1, 0 };   // new label for new coding
+  stgdesc[STG_TXPOWER]    = { "txtx_power",   (char*)&settings->txpower,    STG_INT1, 0 };
   stgdesc[STG_VOLUME]     = { "bzvolume",     (char*)&settings->volume,     STG_UINT1, 0 };
   stgdesc[STG_POINTER]    = { "popointer",    (char*)&settings->pointer,    STG_UINT1, 0 };
   stgdesc[STG_STROBE]     = { "sbstrobe",     (char*)&settings->strobe,     esp_only(STG_UINT1), 0 };
@@ -174,14 +178,17 @@ static void init_stgdesc()
   stgdesc[STG_BAUDRATE2]  = { "b2baudrate2",  (char*)&settings->baudrate2,  esp_only(STG_UINT1), 0 };
   stgdesc[STG_INVERT2]    = { "i2invert2",    (char*)&settings->invert2,    esp_only(STG_UINT1), 0 };
   stgdesc[STG_ALT_UDP]    = { "udalt_udp",    (char*)&settings->alt_udp,    wifi_only(STG_UINT1), 0 };
-  stgdesc[STG_RX1090]     = { "r9rx1090",     (char*)&settings->rx1090,     esp_only(STG_UINT1), 0 };
-  stgdesc[STG_RX1090X]    = { "x9rx1090x",    (char*)&settings->rx1090x,    esp_only(STG_UINT1), 0 };
-  stgdesc[STG_MODE_S]     = { "msmode_s",     (char*)&settings->mode_s,     esp_only(STG_INT1), 0 };
-  stgdesc[STG_HRANGE1090] = { "h9hrange1090", (char*)&settings->hrange1090, esp_only(STG_UINT1), 0 };
-  stgdesc[STG_VRANGE1090] = { "v9vrange1090", (char*)&settings->vrange1090, esp_only(STG_UINT1), 0 };
+  stgdesc[STG_RX1090]     = { "rxrx1090",     (char*)&settings->rx1090,     STG_OBSOLETE, 0 };
+  stgdesc[STG_RX1090X]    = { "x9rx1090x",    (char*)&settings->rx1090x,    STG_OBSOLETE, 0 };
+  stgdesc[STG_MODE_S]     = { "msmode_s",     (char*)&settings->mode_s,     STG_OBSOLETE, 0 };
+  stgdesc[STG_RX2_TYPE]   = { "r2rx2_type",   (char*)&settings->rx2_type,   esp_only(STG_HEX2), 0 };
+  stgdesc[STG_GAIN1090]   = { "g9gain1090",   (char*)&settings->gain1090,   STG_INT1, HIDE_NRFX };
+  stgdesc[STG_SET1090]    = { "s9set1090",    (char*)&settings->set1090,    STG_UINT1, HIDE_NRFX };
+  stgdesc[STG_HRANGE1090] = { "h9hrange1090", (char*)&settings->hrange1090, STG_UINT1, HIDE_NRFX };
+  stgdesc[STG_VRANGE1090] = { "v9vrange1090", (char*)&settings->vrange1090, STG_UINT1, HIDE_NRFX };
   stgdesc[STG_GDL90_IN]   = { "9igdl90_in",   (char*)&settings->gdl90_in,   esp_only(STG_UINT1), 0 };
   stgdesc[STG_GDL90]      = { "90gdl90",      (char*)&settings->gdl90,      STG_UINT1, 0 };
-  stgdesc[STG_D1090]      = { "d9d1090",      (char*)&settings->d1090,      STG_UINT1, 0 };
+  stgdesc[STG_D1090_IN]   = { "d9d1090_in",   (char*)&settings->d1090_in,   STG_UINT1, 0 };
   stgdesc[STG_RELAY]      = { "ryrelay",      (char*)&settings->relay,      STG_UINT1, 0 };
   stgdesc[STG_EXPIRE]     = { "exexpire",     (char*)&settings->expire,     STG_INT1, 0 };
   stgdesc[STG_PFLAA_CS]   = { "acpflaa_cs",   (char*)&settings->pflaa_cs,   STG_UINT1, 0 };
@@ -190,6 +197,7 @@ static void init_stgdesc()
   stgdesc[STG_POWER_SAVE] = { "pspower_save", (char*)&settings->power_save, STG_UINT1, 0 };
   stgdesc[STG_POWER_EXT]  = { "pxpower_ext",  (char*)&settings->power_ext,  STG_INT1, 0 };
   stgdesc[STG_RFC]        = { "fcrfc",        (char*)&settings->freq_corr,  STG_INT1, 0 };
+  stgdesc[STG_RFE]        = { "ferfe",        (char*)&settings->freq_err,   STG_INT1, STG_SAVEHIDE };
   stgdesc[STG_ALARMLOG]   = { "agalarmlog",   (char*)&settings->logalarms,  STG_UINT1, HIDE_P };  // no file system
   stgdesc[STG_LOG_NMEA]   = { "nglog_nmea",   (char*)&settings->log_nmea,   esp_only(STG_UINT1), 0 };
   stgdesc[STG_GNSS_PINS]  = { "gpgnss_pins",  (char*)&settings->gnss_pins,  esp_only(STG_UINT1), 0 };
@@ -205,15 +213,15 @@ static void init_stgdesc()
   stgdesc[STG_GN_TO_GP]   = { "gngn_to_gp",   (char*)&settings->gn_to_gp,   STG_UINT1, STG_SAVEHIDE };
   stgdesc[STG_GEOID]      = { "gegeoid",      (char*)&settings->geoid,      STG_INT1, STG_SAVEHIDE };
   stgdesc[STG_LEAPSECS]   = { "lsleapsecs",   (char*)&settings->leapsecs,   STG_INT1, STG_SAVEHIDE };
-  stgdesc[STG_EPD_UNITS]  = { "ununits",      (char*)&settings->units,      epd_only(STG_UINT1), HIDE_CP };
-  stgdesc[STG_EPD_ZOOM]   = { "zmzoom",       (char*)&settings->zoom,       epd_only(STG_UINT1), HIDE_CP };
-  stgdesc[STG_EPD_ROTATE] = { "rtrotate",     (char*)&settings->rotate,     epd_only(STG_UINT1), HIDE_CP };
-  stgdesc[STG_EPD_ORIENT] = { "ororientation",(char*)&settings->orientation,epd_only(STG_UINT1), HIDE_CP };
-  stgdesc[STG_EPD_ADB]    = { "dbadb",        (char*)&settings->adb,        epd_only(STG_UINT1), HIDE_CP };
-  stgdesc[STG_EPD_IDPREF] = { "ifepdidpref",  (char*)&settings->epdidpref,  epd_only(STG_UINT1), HIDE_CP };
-  stgdesc[STG_EPD_VMODE]  = { "vmviewmode",   (char*)&settings->viewmode,   epd_only(STG_UINT1), HIDE_CP };
-  stgdesc[STG_EPD_AGHOST] = { "ghantighost",  (char*)&settings->antighost,  epd_only(STG_UINT1), HIDE_CP };
-  stgdesc[STG_EPD_TEAM]   = { "tmteam",       (char*)&settings->team,       epd_only(STG_HEX6), HIDE_CP };
+  stgdesc[STG_EPD_UNITS]  = { "ununits",      (char*)&settings->units,      epd_only(STG_UINT1), HIDE_CPX };
+  stgdesc[STG_EPD_ZOOM]   = { "zmzoom",       (char*)&settings->zoom,       epd_only(STG_UINT1), HIDE_CPX };
+  stgdesc[STG_EPD_ROTATE] = { "rtrotate",     (char*)&settings->rotate,     epd_only(STG_UINT1), HIDE_CPX };
+  stgdesc[STG_EPD_ORIENT] = { "ororientation",(char*)&settings->orientation,epd_only(STG_UINT1), HIDE_CPX };
+  stgdesc[STG_EPD_ADB]    = { "dbadb",        (char*)&settings->adb,        epd_only(STG_UINT1), HIDE_CPX };
+  stgdesc[STG_EPD_IDPREF] = { "ifepdidpref",  (char*)&settings->epdidpref,  epd_only(STG_UINT1), HIDE_CPX };
+  stgdesc[STG_EPD_VMODE]  = { "vmviewmode",   (char*)&settings->viewmode,   epd_only(STG_UINT1), HIDE_CPX };
+  stgdesc[STG_EPD_AGHOST] = { "ghantighost",  (char*)&settings->antighost,  epd_only(STG_UINT1), HIDE_CPX };
+  stgdesc[STG_EPD_TEAM]   = { "tmteam",       (char*)&settings->team,       epd_only(STG_HEX6), HIDE_CPX };
   stgdesc[STG_CALLSIGN]   = { "csfanet_name", (char*)&settings->callsign,   sizeof(settings->callsign), 0 };
   stgdesc[STG_AUTO_SOS]   = { "asauto_sos",   (char*)&settings->auto_sos,   STG_UINT1, 0 };
   stgdesc[STG_DEBUG_FLAGS]= { "dgdebug_flags",(char*)&settings->debug_flags,STG_HEX8, 0 };
@@ -225,20 +233,21 @@ static void init_stgdesc()
          Serial.print(i);
          Serial.println("] - empty label");
          stgdesc[i].label = "nnnone";
+         stgdesc[i].value = NMEABuffer;       // don't leave it NULL either
          stgdesc[i].type  = STG_VOID;
      }
   }
 
   const char *yesno = "1=yes 0=no";
   const char *destinations = "0=off 1=serial 2=UDP 3=TCP 4=USB 5=BT..";
-  const char *nmea_g_types = "0=off 1=basic 3=GSA ...";
-  const char *nmea_t_types = "0=off 1=PFLAU+PFLAA 4=PFLAM 8=FNNGB";
+  const char *nmea_g_types = "0=off 1=basic 2=GSA 4=GST 8=GSV";
+  const char *nmea_t_types = "0=off 1=PFLAA 4=PFLAM 8=FNNGB";
   const char *nmea_s_types = "0=off 1=basic 3=LK8EX1";
   const char *nmea_e_types = "0=off 1=tunnel 2=output 3=both";
 
   stgcomment[STG_MODE]       = "0=Normal ...";
-  stgcomment[STG_PROTOCOL]   = "7=Latest 8=ADSL 2=PAW 5=FANET";
-  stgcomment[STG_ALTPROTOCOL]= "0=none 1=OGNTP ...";
+  stgcomment[STG_PROTOCOL]   = "7=Latest 8=ADS-L 2=PAW 5=FANET";
+  stgcomment[STG_ALTPROTOCOL]= "0=none 1=OGNTP 3=ADS-B ...";
   stgcomment[STG_FLR_ADSL]   = "1=FLR+ADSL rx (& some tx)";
   stgcomment[STG_BAND]       = "1=EU 2=US ...";
   stgcomment[STG_ACFT_TYPE]  = "1=GL 2=TOWPL 6=HG 7=PG 0=landed out";
@@ -266,14 +275,14 @@ static void init_stgdesc()
   stgcomment[STG_NMEA2_E]    = nmea_e_types;
   stgcomment[STG_BAUDRATE2]  = "0=off 2=9600 3=19200 4=38400 ...";
   stgcomment[STG_ALT_UDP]    = "0=10110 1=10111";
-  stgcomment[STG_RX1090]     = "0=none 1=GNS5892";
-  stgcomment[STG_RX1090X]    = "comparator offset";
-  stgcomment[STG_MODE_S]     = "0=off, 1-9=default 'gain'";
+  stgcomment[STG_RX2_TYPE]   = "0=none 1=GNS5892 2-8=add-on LR2021 (+20,40,80)";
+  stgcomment[STG_GAIN1090]   = "ADS-B: LR2021 gain + boost, or GNS5892 offset";
+  stgcomment[STG_SET1090]    = "other ADS-B settings";
   stgcomment[STG_HRANGE1090] = "km";
   stgcomment[STG_VRANGE1090] = "x100m";
 //stgcomment[STG_GDL90_IN]   = destinations;
 //stgcomment[STG_GDL90]      = destinations;
-//stgcomment[STG_D1090]      = destinations;
+//stgcomment[STG_D1090_IN]   = destinations;
   stgcomment[STG_RELAY]      = "0=off 1=landed 2=all 3=only";
   stgcomment[STG_EXPIRE]     = "secs no-rx report 1-30";
   stgcomment[STG_PFLAA_CS]   = yesno;
@@ -285,7 +294,7 @@ static void init_stgdesc()
   stgcomment[STG_POWER_SAVE] = "1=turn off wifi after 10min";
 #endif
   stgcomment[STG_POWER_EXT]  = "1=dual-power boot, shutdown after USB off";
-  stgcomment[STG_RFC]        = "freq correction +-30";
+  stgcomment[STG_RFC]        = "freq correction +-30 KHz";
   stgcomment[STG_LEAPSECS]   = "leap seconds - automatic";
   stgcomment[STG_ALARMLOG]   = yesno;
   stgcomment[STG_LOG_NMEA]   = "1=log NMEA output to SD card";
@@ -304,13 +313,13 @@ static void init_stgdesc()
 #endif
   stgcomment[STG_AUTO_SOS]   = "0=off 1=manual 2=auto";
 
-  stgminmax[0] = { STG_RFC,       -30, 30 };
-  stgminmax[1] = { STG_GEOID,    -104, 84 };
-  stgminmax[2] = { STG_LEAPSECS,   17, 19 };  // 18 is correct for 2025
-  stgminmax[3] = { STG_TXPOWER,     0,  2 };
-  stgminmax[4] = { STG_EXPIRE,      1, ENTRY_EXPIRATION_TIME };
-  stgminmax[5] = { STG_MODE_S,      0,  9 };
-  stgminmax[6] = { STG_END,         0,  0 };  // marks the end
+  int i = 0;
+  stgminmax[i++] = { STG_RFC,       -30, 30 };
+  stgminmax[i++] = { STG_GEOID,    -104, 84 };
+  stgminmax[i++] = { STG_LEAPSECS,   17, 19 };  // 18 is correct for 2025
+  stgminmax[i++] = { STG_TXPOWER,    -9, 30 };
+  stgminmax[i++] = { STG_EXPIRE,      1, ENTRY_EXPIRATION_TIME };
+  stgminmax[i]   = { STG_END,         0,  0 };  // marks the end
 }
 
 bool hidden_setting(uint8_t index)
@@ -318,6 +327,7 @@ bool hidden_setting(uint8_t index)
     if (hw_info.model >= SOFTRF_MODEL_UNKNOWN)
         return false;
     bool rval = (stgdesc[index].hidden & (1 << hw_info.model));
+    // this also catches STG_HIDDEN and STG_SAVEHIDE since they have ALL the models' bits set
 //if (rval)
 //Serial.printf("setting %s is hidden\r\n", stgdesc[index].label);
     return rval;
@@ -327,9 +337,6 @@ bool hidden_setting(uint8_t index)
 // - code moved from "EEPROM_extension".
 void Adjust_Settings()
 {
-    if (settings->mode == SOFTRF_MODE_MORENMEA)   // obsolete
-      settings->mode = SOFTRF_MODE_NORMAL;
-
     if (settings->rf_protocol > RF_PROTOCOL_ADSL)
         settings->rf_protocol = RF_PROTOCOL_LATEST;
     if (settings->altprotocol > RF_PROTOCOL_ADSL)
@@ -337,9 +344,9 @@ void Adjust_Settings()
     if (settings->rf_protocol == RF_PROTOCOL_NONE)  // old settings files before coding change
         settings->rf_protocol = RF_PROTOCOL_LATEST;
     if (settings->rf_protocol == RF_PROTOCOL_LEGACY && settings->altprotocol != RF_PROTOCOL_LATEST)
-        settings->altprotocol = RF_PROTOCOL_NONE; 
+        settings->altprotocol = RF_PROTOCOL_LATEST; 
     if (settings->altprotocol == RF_PROTOCOL_LEGACY && settings->rf_protocol != RF_PROTOCOL_LATEST)
-        settings->altprotocol = RF_PROTOCOL_NONE;
+        settings->rf_protocol = RF_PROTOCOL_LATEST;
     if (settings->altprotocol == settings->rf_protocol)
         settings->altprotocol = RF_PROTOCOL_NONE;
 
@@ -384,8 +391,8 @@ void Adjust_Settings()
     if (settings->gdl90 == DEST_UDP) {
       settings->gdl90 = DEST_BLUETOOTH;
     }
-    if (settings->d1090 == DEST_UDP) {
-      settings->d1090 = DEST_BLUETOOTH;
+    if (settings->d1090_in == DEST_UDP) {
+      settings->d1090_in = DEST_BLUETOOTH;
     }
 
     if (settings->nmea_out2 == settings->nmea_out)
@@ -411,11 +418,9 @@ void Adjust_Settings()
     if (settings->gdl90_in == DEST_USB) {
       settings->gdl90_in = DEST_UART;
     }
-#if !defined(EXCLUDE_D1090)
-    if (settings->d1090 == DEST_USB) {
-      settings->d1090 = DEST_UART;
+    if (settings->d1090_in == DEST_USB) {
+      settings->d1090_in = DEST_UART;
     }
-#endif
 #endif /* CONFIG_IDF_TARGET_ESP32 */
 
 #if defined(CONFIG_IDF_TARGET_ESP32S2) || defined(CONFIG_IDF_TARGET_ESP32S3)
@@ -429,7 +434,9 @@ void Adjust_Settings()
 #endif /* CONFIG_IDF_TARGET_ESP32S2 || CONFIG_IDF_TARGET_ESP32S3 */
 
   if (settings->debug_flags & DEBUG_SIMULATE)
-      settings->rx1090 = ADSB_RX_NONE;
+      settings->rx2_type = ADSB_RX_NONE;
+  //if (settings->d1090_in != DEST_NONE)
+  //    settings->set1090 = 0;
 
   /* enforce some restrictions on input and output routes */
   int nmea1 = settings->nmea_out;
@@ -451,9 +458,9 @@ void Adjust_Settings()
       settings->nmea_out = DEST_NONE;   // can't do both at the same time
   if (settings->gdl90 == nmea2)
       settings->nmea_out2 = DEST_NONE;
-  if (settings->d1090 == nmea1)
+  if (settings->d1090_in == nmea1)
       settings->nmea_out = DEST_NONE;   // can't do both at the same time
-  if (settings->d1090 == nmea2)
+  if (settings->d1090_in == nmea2)
       settings->nmea_out2 = DEST_NONE;
 //  bool wireless1 = (nmea1==DEST_UDP || nmea1==DEST_TCP || nmea1==DEST_BLUETOOTH);
 //  bool wireless2 = (nmea2==DEST_UDP || nmea2==DEST_TCP || nmea2==DEST_BLUETOOTH);
@@ -469,29 +476,29 @@ void Adjust_Settings()
   Serial.print(F("NMEA_Output2 (adjusted) = ")); Serial.println(nmea2);
   settings->nmea_out2 = nmea2;
   //if (nmea1==DEST_BLUETOOTH || nmea2==DEST_BLUETOOTH
-  //      || settings->d1090 == DEST_BLUETOOTH || settings->gdl90 == DEST_BLUETOOTH) {
+  //      || settings->d1090_in == DEST_BLUETOOTH || settings->gdl90 == DEST_BLUETOOTH) {
   //    if (settings->bluetooth == BLUETOOTH_OFF)
   //        settings->bluetooth = BLUETOOTH_SPP;
   //}
-#if !defined(EXCLUDE_D1090)
   if (nmea1 != DEST_BLUETOOTH && nmea2 != DEST_BLUETOOTH
-          && settings->d1090 != DEST_BLUETOOTH && settings->gdl90 != DEST_BLUETOOTH) {
+          && settings->d1090_in != DEST_BLUETOOTH && settings->gdl90 != DEST_BLUETOOTH) {
       settings->bluetooth = BLUETOOTH_OFF;
   }
-#else
-  if (nmea1 != DEST_BLUETOOTH && nmea2 != DEST_BLUETOOTH && settings->gdl90 != DEST_BLUETOOTH) {
-      settings->bluetooth = BLUETOOTH_OFF;
-  }
-#endif
   Serial.print(F("Bluetooth (adjusted) = ")); Serial.println(settings->bluetooth);
+
+  // don't allow both PFLAA and FNNGB output to same destination
+  if (settings->nmea_t & (NMEA_T_PFLAA | NMEA_T_FNNGB) == (NMEA_T_PFLAA | NMEA_T_FNNGB))
+      settings->nmea_t &= ~NMEA_T_FNNGB;
+  if (settings->nmea2_t & (NMEA_T_PFLAA | NMEA_T_FNNGB) == (NMEA_T_PFLAA | NMEA_T_FNNGB))
+      settings->nmea2_t &= ~NMEA_T_FNNGB;
 
   /* enforce some hardware limitations (not enough GPIO pins) */
   if (hw_info.model == SOFTRF_MODEL_PRIME_MK2) {
 
       if (settings->altpin0 == 1)
           settings->altpin0 = Serial0AltRxPin;   // VP, 36
-      if (settings->ppswire == 1)
-          settings->ppswire = Serial0AltRxPin;   // VP, 36
+      //if (settings->ppswire == 1)
+      //    settings->ppswire = Serial0AltRxPin;   // VP, 36
 
       if (hw_info.revision < 8) {
           if (settings->voice == VOICE_EXT) {
@@ -551,7 +558,7 @@ void Adjust_Settings()
           //    settings->altpin0 = false;
           //if (settings->gnss_pins == EXT_GNSS_39_4)   // already done above
           //    settings->altpin0 = false;
-          if (settings->altpin0 == Serial0AltRxPin && settings->rx1090 != ADSB_RX_NONE)
+          if (settings->altpin0 == Serial0AltRxPin && settings->rx2_type == ADSB_RX_GNS5892)
               settings->altpin0 = 0;
       } else {    // T-Beam v1.x
           //if (settings->gnss_pins == EXT_GNSS_NONE || settings->sd_card == SD_CARD_13_VP)
@@ -578,7 +585,8 @@ void Adjust_Settings()
           settings->altpin0 == 0;
       if (settings->gnss_pins == EXT_GNSS_39_4) {
           settings->baudrate2 = BAUD_DEFAULT;       // meaning disabled
-          settings->rx1090    = ADSB_RX_NONE;
+          if (settings->rx2_type == ADSB_RX_GNS5892)
+              settings->rx2_type = ADSB_RX_NONE;
       }
       if (settings->gnss_pins == EXT_GNSS_15_14) {
           settings->volume = BUZZER_OFF;
@@ -589,7 +597,7 @@ void Adjust_Settings()
           settings->voice = VOICE_OFF;
           settings->strobe = STROBE_OFF;
       }
-      if (settings->rx1090 != ADSB_RX_NONE) {
+      if (settings->rx2_type == ADSB_RX_GNS5892) {
           // dedicate Serial2 to the ADS-B receiver module
           settings->baudrate2 = BAUD_DEFAULT;       // will actually use 921600
           settings->invert2 = false;
@@ -601,8 +609,7 @@ void Adjust_Settings()
               settings->gdl90      = DEST_NONE;
           if (settings->gdl90_in  == DEST_UART2)
               settings->gdl90_in   = DEST_NONE;
-          if (settings->d1090     == DEST_UART2)
-              settings->d1090      = DEST_NONE;
+          settings->d1090_in       = DEST_NONE;
       }
       if (settings->voice == VOICE_EXT) {
           settings->volume = BUZZER_OFF;  // free up pins 14 & 15 for I2S use
@@ -617,9 +624,32 @@ void Adjust_Settings()
 
 #endif /* ESP32 */
 
-  if (settings->rf_protocol == RF_PROTOCOL_ADSB_1090 && settings->altprotocol != RF_PROTOCOL_NONE) {
-      settings->rf_protocol = settings->altprotocol;
-      settings->altprotocol = RF_PROTOCOL_ADSB_1090;
+  if (hw_info.model == SOFTRF_MODEL_PRIME_MK2
+         && settings->rx2_type != ADSB_RX_NONE && settings->rx2_type < 0x80) {
+      // ADS-B reception via external or add-on device
+      if (settings->rf_protocol == RF_PROTOCOL_ADSB_1090)
+          settings->rf_protocol = RF_PROTOCOL_LATEST;
+      if (settings->altprotocol == RF_PROTOCOL_ADSB_1090)
+          settings->altprotocol == RF_PROTOCOL_NONE;
+  } else if (hw_info.model == SOFTRF_MODEL_PRIME_MK2 || hw_info.model == SOFTRF_MODEL_CARD_MK3) {
+      // ADS-B reception as protocol not external device
+      // for PRIME_MK2 this assumes the radio chip is an LR2021
+      // note that at this time the model is known, but radio chip type is not known
+      if (settings->rf_protocol == RF_PROTOCOL_ADSB_1090 && settings->altprotocol != RF_PROTOCOL_NONE) {
+          settings->rf_protocol = settings->altprotocol;
+          settings->altprotocol = RF_PROTOCOL_ADSB_1090;
+      }
+      if (hw_info.model == SOFTRF_MODEL_CARD_MK3)
+          settings->rx2_type = ADSB_RX_NONE;         // the LR2021 is the primary radio
+  } else {
+      // no ADS-B reception on T-Echo, T1000E, etc
+      if (settings->rf_protocol == RF_PROTOCOL_ADSB_1090)
+          settings->rf_protocol = settings->altprotocol;
+      if (settings->rf_protocol == RF_PROTOCOL_ADSB_1090) {  // both protocols were ADSB
+          settings->rf_protocol = RF_PROTOCOL_FANET;
+          settings->altprotocol = RF_PROTOCOL_NONE;
+      }
+      settings->rx2_type = ADSB_RX_NONE;
   }
 
   if (settings->loginterval == 0)
@@ -672,6 +702,7 @@ void Adjust_Settings()
   if (settings->nmea_out2 == DEST_UART || settings->nmea_out2 == DEST_USB) {
       if (settings->baud_rate != BAUD_DEFAULT && settings->baud_rate < BAUD_38400)
           settings->nmea2_t &= ~NMEA_T_PFLAM;
+          // do not output PFLAM sentences if baud rate is lower than 38400
   }
 
 }
@@ -706,7 +737,7 @@ void Settings_setup()
   // start with defaults, then overwrite from file or EEPROM
   Settings_defaults();
 
-  bool success = load_settings();
+  load_settings();
 
 #if 0
 Serial.println("settings shorthand:");
@@ -715,9 +746,8 @@ Serial.println("settings shorthand:");
 
   Adjust_Settings();
 
-//  if (! success)               // load failed
-//     save_settings_to_file();  // save to a file (or EEPROM)
-// - no point saving, since it's the defaults
+  if (settings_used != STG_FILE)            // file does not exist, loaded from EEPROM or defaults
+     save_settings_to_file(false, false);  // save to file (but not EEPROM) - give something to edit
 }
 
 void Settings_defaults()
@@ -728,6 +758,7 @@ void Settings_defaults()
     settings->mode        = SOFTRF_MODE_NORMAL;
 
     if (hw_info.model == SOFTRF_MODEL_CARD
+//  ||  hw_info.model == SOFTRF_MODEL_CARD_MK3
     ||  hw_info.model == SOFTRF_MODEL_POCKET
     ||  hw_info.model == SOFTRF_MODEL_BADGE
     ||  hw_info.model == SOFTRF_MODEL_HANDHELD)
@@ -741,6 +772,10 @@ void Settings_defaults()
         settings->rf_protocol = RF_PROTOCOL_LATEST;
         settings->id_method   = ADDR_TYPE_FLARM;
     }
+    if (hw_info.model == SOFTRF_MODEL_CARD_MK3)
+        settings->altprotocol = RF_PROTOCOL_ADSB_1090;
+    else
+        settings->altprotocol = RF_PROTOCOL_NONE;
 
 #if defined(DEFAULT_REGION_US)
     settings->band        = RF_BAND_US;
@@ -757,29 +792,29 @@ void Settings_defaults()
     settings->txpower     = RF_TX_POWER_FULL;
 
 #if defined(ESP32)   // T-Beam
-    settings->nmea_out  = DEST_UART;
-    settings->nmea_out2 = DEST_UDP;
+    settings->nmea_out  = DEST_BLUETOOTH;   // or should it be UDP?
+    settings->nmea_out2 = DEST_UART;
 #else   // nRF52
-    settings->nmea_out  = DEST_USB;
+    settings->nmea_out  = DEST_BLUETOOTH;
 #if defined(USBD_USE_CDC) && !defined(DISABLE_GENERIC_SERIALUSB)
-    settings->nmea_out2 = DEST_NONE;
+    settings->nmea_out2 = DEST_UART;
 #else
-    settings->nmea_out2 = DEST_BLUETOOTH;
+    settings->nmea_out2 = DEST_USB;
 #endif
 #endif
 
     settings->nmea_g  = NMEA_BASIC;
     settings->nmea_p  = 0;
-    settings->nmea_t  = (settings->rf_protocol==RF_PROTOCOL_FANET? NMEA_T_FNNGB : NMEA_T_PFLAA);
-    settings->nmea_t  |= NMEA_T_PFLAM;
+    //settings->nmea_t  = (settings->rf_protocol==RF_PROTOCOL_FANET? NMEA_T_FNNGB : NMEA_T_PFLAA);
+    settings->nmea_t  = (NMEA_T_PFLAA | NMEA_T_PFLAM) & 0xFF;
     settings->nmea_s  = NMEA_BASIC;
     settings->nmea_d  = 0;
     settings->nmea_e  = 0;
 
     settings->nmea2_g = NMEA_BASIC;
     settings->nmea2_p = 0;
-    settings->nmea2_t = (settings->rf_protocol==RF_PROTOCOL_FANET? NMEA_T_FNNGB : NMEA_T_PFLAA);
-    settings->nmea2_t |= NMEA_T_PFLAM;
+    //settings->nmea2_t = (settings->rf_protocol==RF_PROTOCOL_FANET? NMEA_T_FNNGB : NMEA_T_PFLAA);
+    settings->nmea2_t = (NMEA_T_PFLAA | NMEA_T_PFLAM) & 0xFF;
     settings->nmea2_s = NMEA_BASIC;
     settings->nmea2_d = 0;
     settings->nmea2_e = 0;
@@ -797,6 +832,7 @@ void Settings_defaults()
     settings->baudrate2  = BAUD_DEFAULT;      // Serial2 - meaning disabled
     settings->invert2    = false;
     settings->freq_corr  = 0;
+    settings->freq_err   = 0;
 
     if (hw_info.model == SOFTRF_MODEL_STANDALONE
      || hw_info.model == SOFTRF_MODEL_PRIME) {
@@ -816,9 +852,7 @@ void Settings_defaults()
 
     settings->gdl90_in   = DEST_NONE;
     settings->gdl90      = DEST_NONE;
-#if !defined(EXCLUDE_D1090)
-    settings->d1090      = DEST_NONE;
-#endif
+    settings->d1090_in   = DEST_NONE;
 
     settings->logalarms  = false;
     settings->log_nmea   = false;
@@ -837,8 +871,10 @@ void Settings_defaults()
     settings->sd_card   = SD_CARD_NONE;
     settings->logflight = FLIGHT_LOG_NONE;
     settings->loginterval = 4;
-    settings->rx1090    = ADSB_RX_NONE;
-    settings->mode_s    = 0;
+
+    settings->rx2_type  = ADSB_RX_NONE;
+    settings->gain1090  = 0;    // AGC on, no boost
+    settings->set1090   = 3;    // shifted preamble detect + sync word
     settings->gn_to_gp  = 0;
     settings->geoid     = 0;
 
@@ -880,9 +916,7 @@ void Settings_defaults()
     settings->auto_sos   = AUTO_SOS_OFF;
 
     settings->version = 0;        // SOFTRF_SETTINGS_VERSION will come from file
-    settings->altprotocol = RF_PROTOCOL_NONE;
     settings->flr_adsl    = 0;    // or nudge towards cross-systems inter-operability?
-    settings->rx1090x     = 100;
     settings->hrange      = 27;   // km
     settings->vrange      = 20;   // 2000m
     settings->hrange1090  = 27;   // km
@@ -892,10 +926,13 @@ void Settings_defaults()
     settings->pflaa_cs    = true;
     settings->leapsecs    = 18;   // <<< hardcoded!
         // - Correct for 2025, and will automatically adjust after valid fix if necessary
-    //strcpy(settings->igc_pilot, "Chuck Yeager");
-    //strcpy(settings->igc_type,  "ASW20");
-    //strcpy(settings->igc_reg,   "N1234");
-    //strcpy(settings->igc_cs,    "XXX");
+
+    //char *blank = "___";
+    //strcpy(settings->igc_pilot, blank);
+    //strcpy(settings->igc_type,  blank);
+    //strcpy(settings->igc_reg,   blank);
+    //strcpy(settings->igc_cs,    blank);
+    //strcpy(settings->callsign,  blank);
 }
 
 #if defined(INCLUDE_EEPROM)
@@ -1016,8 +1053,10 @@ void show_settings_short()
 #if defined(INCLUDE_EEPROM)
 void save_settings_to_EEPROM(bool inclusive)
 {
-  if (eeprom_started == false)
+  if (eeprom_started == false) {
+      Serial.println(F("cannot save settings to EEPROM"));
       return;
+  }
   Serial.println(F("Saving settings to EEPROM..."));
   eeprom_block.field.magic = SOFTRF_EEPROM_MAGIC;
   char *p = eeprom_block.field.text;
@@ -1026,6 +1065,8 @@ void save_settings_to_EEPROM(bool inclusive)
   int size = 0;
   for (int i=STG_MODE; i<STG_END; i++) {       // skip version
      if (hidden_setting(i) && stgdesc[i].hidden != STG_SAVEHIDE)
+         continue;
+     if (i == STG_RFE)    // this is not loaded, so don't store it where we can't see it
          continue;
      if (inclusive == false && stgdesc[i].hidden == HIDE_P)   // no file system
          continue;
@@ -1047,7 +1088,7 @@ void save_settings_to_EEPROM(bool inclusive)
 
 #if defined(FILESYS)
 
-void save_settings_to_file(bool reboot)
+void save_settings_to_file(bool reboot, bool eeprom_fallback)
 {
   SoC->WDT_fini();
   if (SoC->Bluetooth_ops) { SoC->Bluetooth_ops->fini(); }
@@ -1057,7 +1098,8 @@ void save_settings_to_file(bool reboot)
           Serial.println(F("File system assumed broken"));
       else
           Serial.println(F("File system is not mounted"));
-      save_settings_to_EEPROM(false);
+      if (eeprom_fallback)
+          save_settings_to_EEPROM(false);
       if (! reboot && SoC->Bluetooth_ops) { SoC->Bluetooth_ops->setup(); }
       SoC->WDT_setup();
       return;
@@ -1069,8 +1111,8 @@ void save_settings_to_file(bool reboot)
   bool write_error = false;
   File SettingsFile = FILESYS.open("/settings.txt", FILE_WRITE);
   if (SettingsFile) {
-      snprintf(CONFBuffer,sizeof(CONFBuffer),"# originator: model %d fw %s ID %06X\r\n",
-                   hw_info.model, SOFTRF_FIRMWARE_VERSION, SoC->getChipId());
+      snprintf(CONFBuffer,sizeof(CONFBuffer),"# originator: hw %s fw %s ID %06X\r\n",
+                   hw_info.device_name, SOFTRF_FIRMWARE_VERSION, SoC->getChipId());
       Serial.print(CONFBuffer);
       SettingsFile.write((const uint8_t *)CONFBuffer, strlen(CONFBuffer));
       settings->version = SOFTRF_SETTINGS_VERSION;
@@ -1097,7 +1139,7 @@ void save_settings_to_file(bool reboot)
       Serial.println(F("Failed to open settings.txt"));
   }
 #if defined(INCLUDE_EEPROM)
-  if (write_error)
+  if (write_error && eeprom_fallback)
       save_settings_to_EEPROM(true);
 #endif
   if (! reboot && SoC->Bluetooth_ops) { SoC->Bluetooth_ops->setup(); }
@@ -1110,8 +1152,8 @@ int find_setting(const char *p, bool sh)
 {
     if (! sh) {
         // to accept old settings files:
-        if (strcmp(p,"nmea_l")==0)    p = "nmea_t";
-        if (strcmp(p,"nmea2_l")==0)   p = "nmea2_t";
+        //if (strcmp(p,"nmea_l")==0)  p = "nmea_t";
+        //if (strcmp(p,"nmea2_l")==0) p = "nmea2_t";
         if (strcmp(p,"callsign")==0)  p = "fanet_name";
         if (strcmp(p,"fanet_sos")==0) p = "auto_sos";
     }
@@ -1130,19 +1172,25 @@ int find_setting(const char *p, bool sh)
 // read in obsolete settings but convert to their replacements
 void convert_obsolete(const int idx)
 {
-    if (idx == STG_OLD_TXPWR)
-        settings->txpower = 2 - settings->old_txpwr;
+    if (idx == STG_RX1090)
+        settings->rx2_type = settings->rx1090;
+    if (idx == STG_RX1090X)
+        settings->gain1090 = settings->rx1090x - 100;
+    if (idx == STG_MODE_S)
+        settings->set1090  = settings->mode_s;
 }
 
 bool load_setting(const int idx, const char *q)
 {
     int t = stgdesc[idx].type;
     if (t == STG_VOID) {
-        Serial.print(F(" - ignored on this platform"));
+        Serial.print(stgdesc[idx].label + 2);
+        Serial.println(F(" - ignored on this platform"));
         return true;
     }
     if (t < STG_VOID && *q == '\0') {
-        Serial.print(F(" - empty field, a number expected"));
+        Serial.print(stgdesc[idx].label + 2);
+        Serial.println(F(" - empty field, a number expected"));
         return false; 
     }
     char *v = stgdesc[idx].value;
@@ -1171,6 +1219,9 @@ bool load_setting(const int idx, const char *q)
     if (idx == STG_MODE) {
         use_eeprom = (settings->mode & SOFTRF_MODE_EEPROM);
         settings->mode &= 0x0F;
+    }
+    if (idx == STG_RFE) {
+        settings->freq_err = 0;   // do not inherit the value from past measurements
     }
     return true;
 }
@@ -1233,7 +1284,7 @@ static bool interpretSetting(char * buf=CONFBuffer)
 // known obsolete settings labels, ignore them, don't complain
 bool known_obsolete_label()
 {
-    if (strcmp(CONFBuffer, "json")==0)
+    if (strcmp(CONFBuffer, "board")==0)  // not obsolete, but in output from PSRFC,LST
         return true;
     return false;
 }
@@ -1305,11 +1356,12 @@ bool load_settings_from_file()
 
 #endif /* FILESYS */
 
-bool load_settings()
+void load_settings()   // results seen via settings_used
 {
 #if defined(INCLUDE_EEPROM)
     // start up EEPROM unconditionally, to allow $PSRFC,EEP
-    eeprom_started = SoC->EEPROM_begin(sizeof(eeprom_t));
+    if (eeprom_started == false)
+        eeprom_started = SoC->EEPROM_begin(sizeof(eeprom_t));
 #endif
 
 #if defined(FILESYS)
@@ -1317,17 +1369,16 @@ bool load_settings()
     //    Serial.println(F("File system assumed broken"));
     //} else
     if (load_settings_from_file() == true) {
-        return true;
+        return;
     }
 #endif
 
 #if defined(INCLUDE_EEPROM)
-
     // settings file not found, try and read settings from EEPROM block
 
     if (eeprom_started == false) {
         Serial.println(F("WARNING! cannot access EEPROM. Using defaults..."));
-        return false;
+        return;
     }
 
     //for (int i=0; i<sizeof(eeprom_t); i++) {
@@ -1338,7 +1389,7 @@ bool load_settings()
 
     if (eeprom_block.field.magic != SOFTRF_EEPROM_MAGIC) {
         Serial.println(F("WARNING! EEPROM magic wrong. Using defaults..."));
-        return false;
+        return;
     }
 
     Serial.println(F("Loading settings from EEPROM..."));
@@ -1371,8 +1422,6 @@ bool load_settings()
             Serial.println(settings_message());
         }
     }
-    
 #endif
-    return true;
 }
 

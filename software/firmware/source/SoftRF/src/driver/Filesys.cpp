@@ -1,6 +1,8 @@
 #include "../system/SoC.h"
 
+#include "Settings.h"
 #include "Filesys.h"
+#include "RF.h"
 
 // Read one line from an open text file
 // Handle possibly different types of line endings
@@ -111,8 +113,19 @@ void performUpdate()
 }
 
 void Filesys_setup() {
+
   if (settings->sd_card == SD_CARD_NONE)
       return;
+
+  // try and prevent radio module(s) from interfering
+  // note: radios' SPI is not started until later, in RF_setup()
+  delay(400);
+  if (radio_pins.nss != SOC_UNUSED_PIN)
+      pinMode(radio_pins.nss, INPUT_PULLUP);
+  if (radio2_pins.nss != SOC_UNUSED_PIN)
+      pinMode(radio2_pins.nss, INPUT_PULLUP);
+  delay(50);
+
   if (settings->sd_card == SD_CARD_13_25) {
       Serial.println("starting SD as HSPI on pins 13, 25, 2, 0");
       if (ESP32_pin_reserved(SD1_SCK,  false, "SD SCK"))  return;
@@ -120,6 +133,7 @@ void Filesys_setup() {
       if (ESP32_pin_reserved(SD1_MOSI, false, "SD MOSI")) return;
       if (ESP32_pin_reserved(SD1_SS,   false, "SD SS"))   return;
       ss_pin = SD1_SS;
+      digitalWrite(ss_pin, HIGH);   // prevent glitch when it is set to OUTPUT
       SD_HSPI.begin(SD1_SCK, SD1_MISO, SD1_MOSI, ss_pin);
   } else if (settings->sd_card == SD_CARD_13_VP) {
       uint8_t miso_pin;
@@ -136,19 +150,19 @@ void Filesys_setup() {
       if (ESP32_pin_reserved(SD2_SCK,  false, "SD SCK"))  return;
       if (ESP32_pin_reserved(SD2_SS,   false, "SD SS"))   return;
       ss_pin = SD2_SS;
+      digitalWrite(ss_pin, HIGH);   // prevent glitch when it is set to OUTPUT
       SD_HSPI.begin(SD2_SCK, miso_pin, SD2_MOSI, ss_pin);
   } else {   // (settings->sd_card == SD_CARD_LORA)
       Serial.println("starting SD sharing VSPI with LORA, SS on pin 0");
       if (ESP32_pin_reserved(SD3_SS, false, "SD SS")) return;
-      ss_pin = SD3_SS;
       ESP32_pin_reserved(SD3_SCK,  true, "SD SCK");
       ESP32_pin_reserved(SD3_MISO, true, "SD MISO");
       ESP32_pin_reserved(SD3_MOSI, true, "SD MOSI");
+      ss_pin = SD3_SS;
+      digitalWrite(ss_pin, HIGH);   // prevent glitch when it is set to OUTPUT
       SD_VSPI.begin(SD3_SCK, SD3_MISO, SD3_MOSI, ss_pin);
-      digitalWrite(SOC_GPIO_PIN_SS, HIGH);     // LORA not selected
-      pinMode(SOC_GPIO_PIN_SS, OUTPUT);
   }
-  digitalWrite(ss_pin, HIGH);             // rest state: not selected
+  //digitalWrite(ss_pin, HIGH);             // rest state: not selected
   pinMode(ss_pin, OUTPUT);
   bool mounted;
   if (settings->sd_card == SD_CARD_LORA)

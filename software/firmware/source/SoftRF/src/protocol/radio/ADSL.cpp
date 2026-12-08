@@ -25,7 +25,7 @@
 
 #include <stdint.h>
 
-#include <protocol.h>
+#include "protocol.h"
 #include <TimeLib.h>
 
 #include "../../../SoftRF.h"
@@ -36,6 +36,10 @@
 #include "../../system/Time.h"
 #include "Legacy.h"
 //#include "FANET.h"
+
+// forward declarations
+bool adsl_decode(void *pkt, container_t *this_aircraft, ufo_t *fop);
+size_t adsl_encode(void *pkt, container_t *this_aircraft);
 
 const rf_proto_desc_t adsl_proto_desc = {
   .name            = {'A','D','S','-','L', 0},
@@ -48,10 +52,10 @@ const rf_proto_desc_t adsl_proto_desc = {
   .syncword_skip   = ADSL_SYNCWORD_SKIP,
   .net_id          = 0x0000, /* not in use */
   .payload_type    = RF_PAYLOAD_INVERTED,
-  .payload_size    = ADSL_PAYLOAD_SIZE + ADSL_CRC_SIZE,
+  .payload_size    = ADSL_PAYLOAD_SIZE,  // 21
   .payload_offset  = 0,
   .crc_type        = ADSL_CRC_TYPE,
-  .crc_size        = 0,   // ADSL_CRC_SIZE included within payload_size
+  .crc_size        = ADSL_CRC_SIZE,      // 3
 
   .bitrate         = RF_BITRATE_100KBPS,
   .deviation       = RF_FREQUENCY_DEVIATION_50KHZ,
@@ -59,6 +63,9 @@ const rf_proto_desc_t adsl_proto_desc = {
   .bandwidth       = RF_RX_BANDWIDTH_SS_125KHZ,
 
   .air_time        = ADSL_AIR_TIME,
+
+  .decode          = &adsl_decode,
+  .encode          = &adsl_encode,
 
 #if defined(USE_TIME_SLOTS)
   .tm_type         = RF_TIMING_2SLOTS_PPS_SYNC,

@@ -70,9 +70,17 @@ You might also need to install a [driver for the CP210X USB to UART bridge from 
 The board typically comes with factory pre-installed [Adafruit_nRF52_Bootloader](https://github.com/adafruit/Adafruit_nRF52_Bootloader).<br>
 The Bootloader is capable to self-program an application firmware into the device. In order to simplify the firmware transfer, the bootloader emulates a "USB Mass Storage" interface.
 
-1. Download appropriate version of the SoftRF firmware from [this location](https://github.com/moshe-braner/SoftRF/tree/master/software/firmware/binaries/nRF52840/SoftRF/MassStorage) ;
+Note: The T1000-E and X1 come with a bootloader that is not compatible with this version of SoftRF.  One needs to "downgrade" the bootloader and "soft device" to version 6.1.1.  Can follow the instructions on this easy-to-use page set up by Vlad Belayev:
+    https://skysignals.app/mysoftrf/flasher.html
+or the more complicated method from these pages from Linar Yusupov:
+    T1000E: https://github.com/lyusupov/SoftRF/wiki/Card-Edition.-Quick-start
+    X1: https://github.com/lyusupov/SoftRF/wiki/Card-Edition-Mark-III.-Quick-start
 
-2. Connect the SoftRF device to your PC by means of a USB cable (Type-A <-> Type-C) ;
+To install SoftRF:
+
+1. Download an appropriate version of the SoftRF firmware from [this location](https://github.com/moshe-braner/SoftRF/tree/master/software/firmware/binaries/nRF52840/SoftRF/MassStorage) and unZIP it so you have a .uf2 file;
+
+2. Connect the SoftRF device to your PC by means of a USB cable;
 
 3. Enter "DFU mode", using the procedure that fits your device:
     * on the T-Echo or M1, double click (two clicks within 0.5 seconds) the RESET button
@@ -80,11 +88,12 @@ The Bootloader is capable to self-program an application firmware into the devic
     * on the T1000-E, flip the magnetic USB connector twice holding the button pressed
          (see short video here: https://github.com/lyusupov/SoftRF/wiki/Card-Edition.-Quick-start )
     * or, for any of these devices, if version MB202 or later is already installed:
-          connect from https://ogn.helioho.st/mysoftrf/ and click "update firmware"
-         (or send it the NMEA sentence $PSRFC,DFU*2F)
-   A virtual storage device labeled TECHOBOOT, T1000-E or ThinknodeM1/3 will then appear in your "File manager".
+          - connect from https://skysignals.app/mysoftrf/flasher.html (which can also downgrade the bootloader)
+          - or connect from https://ogn.helioho.st/mysoftrf/update.html
+          - or send it the NMEA sentence $PSRFC,DFU*2F
+   A virtual storage device labeled TECHOBOOT, T1000-E, X1 or ThinknodeM1/3 will then appear in your "File manager".
 
-4. Drag the downloaded firmware file by your pointing device (mouse, trackball,...) , then drop it into the virtual disk that opened. Wait until the file transfer is complete, the virtual disk will disappear as the device reboots.
+4. Drag the downloaded firmware file by your pointing device and drop it into the virtual disk that opened. Wait until the file transfer is complete, the virtual disk will disappear as the device reboots.
 
 <br>
 

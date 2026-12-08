@@ -19,7 +19,11 @@
 #ifndef PROTOCOL_ES1090_H
 #define PROTOCOL_ES1090_H
 
-#include <protocol.h>
+#if defined(ESP32) || defined(INCLUDE_LR2021)
+#define INCLUDE_ES1090
+#endif
+
+#include "protocol.h"
 
 #define ES1090_PREAMBLE_TYPE   RF_PREAMBLE_TYPE_AA
 #define ES1090_PREAMBLE_SIZE   0 /* N/A */
@@ -51,6 +55,12 @@ void show_zone_stats(void);
 
 void gns5892_test_mode(void);
 
+// other external dump1090 input
+#if defined(ENABLE_D1090_INPUT)
+void D1090_bridge_buf(char c, char* buf, int& n);
+#endif
+
 extern bool gns5892_found;
+extern int32_t maxcprdiff_set, maxcprdiff_used;
 
 #endif /* PROTOCOL_ES1090_H */

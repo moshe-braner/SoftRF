@@ -157,6 +157,6 @@ void GDL90_Export(void);
 uint16_t GDL90_calcFCS(uint8_t, uint8_t *, int);
 uint8_t *GDL90_EscapeFilter(uint8_t *, uint8_t *, int);
 void process_traffic_message(char* buf);
-extern void GDL90_bridge_buf(char c, char* buf, int& n);
+void GDL90_bridge_buf(char c, char* buf, int& n);
 
 #endif /* GDL90HELPER_H */

@@ -28,7 +28,7 @@
 #include "../driver/Settings.h"
 #include "../driver/RF.h"
 #include "../driver/GNSS.h"
-#include <protocol.h>
+#include "../protocol/radio/protocol.h"
 
 #include <gfxfont.h>
 #include <Fonts/FreeMono9pt7b.h>

@@ -20,7 +20,7 @@
 #ifndef PROTOCOL_LEGACY_H
 #define PROTOCOL_LEGACY_H
 
-#include <protocol.h>
+#include "protocol.h"
 
 // 24 bit SYNC word: 31FAB6
 //  add F5 prefix extension to match last 8 bits of the legacy nRF905 device preamble
@@ -38,17 +38,18 @@
 // Dual-protocol reception using a short sync word embdded within the long one
 // - idea copied from Pawel Jalocha's OGN Tracker ("develop" branch as of January 2025)
 // The sync is 2 bits into the "0x55 0x99" so just 2 bits at the end are protocol-specific
-// (4 more bytes - 2 bytes after Manchester decoding - are checked later in software)
+// (3 more bytes minus one bit - after Manchester decoding - are checked later in software)
 // The payload size includes the longer Legacy packet plus the unused part of the long sync
-// The CRC size specified here is the longer ADS-L CRC, not actually used
 #define FLR_ADSL_SYNCWORD      {0x56, 0x66}
 #define FLR_ADSL_SYNCWORD_SIZE 2
 #define FLR_ADSL_SYNCWORD_SKIP 0
-#define FLR_ADSL_PAYLOAD_SIZE  (LEGACY_PAYLOAD_SIZE+3)
+#define FLR_ADSL_PAYLOAD_SIZE  (LEGACY_PAYLOAD_SIZE+3)  // = 27, plus LEGACY_CRC_SIZE = 29
 #define FLR_ID_BYTE_1    0x63
 #define FLR_ID_BYTE_2    0xF5
+#define FLR_ID_BYTE_3    0x6C   // these are the rest of the sync words, shifted by 1 bit
 #define ADSL_ID_BYTE_1   0xE4
 #define ADSL_ID_BYTE_2   0x96
+#define ADSL_ID_BYTE_3   0x30
 
 #define LEGACY_AIR_TIME        5 /* in ms */
 
@@ -88,13 +89,13 @@ enum
 	AIRCRAFT_TYPE_PARAGLIDER,
 	AIRCRAFT_TYPE_POWERED,
 	AIRCRAFT_TYPE_JET,
-	AIRCRAFT_TYPE_UFO,         // actually used when unknown
+	AIRCRAFT_TYPE_UFO,         // actually used when unknown  // Linar says this is now Gyrocopter?
 	AIRCRAFT_TYPE_BALLOON,
 	AIRCRAFT_TYPE_ZEPPELIN,
 	AIRCRAFT_TYPE_UAV,
-	AIRCRAFT_TYPE_RESERVED,
+	AIRCRAFT_TYPE_RESERVED,    // Linar says this is now Airfield?
 	AIRCRAFT_TYPE_STATIC,
-	AIRCRAFT_TYPE_WINCH        // added, not in FLARM protocol
+	AIRCRAFT_TYPE_WINCH        // added for internal use, not in FLARM protocol
 };
 
 enum alarm_levels

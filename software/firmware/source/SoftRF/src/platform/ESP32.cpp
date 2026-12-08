@@ -72,7 +72,7 @@ bool SPIFFS_is_mounted = false;
 #include "../protocol/data/NMEA.h"
 #include "../protocol/data/IGC.h"
 #include "../protocol/data/GDL90.h"
-#include "../protocol/data/D1090.h"
+#include "../protocol/radio/ES1090.h"
 //#include "../protocol/radio/FANET.h"
 
 #if defined(USE_TFT)
@@ -80,17 +80,6 @@ bool SPIFFS_is_mounted = false;
 #endif /* USE_TFT */
 
 #include <battery.h>
-
-// SX12xx pin mapping
-lmic_pinmap lmic_pins = {
-    .nss  = SOC_GPIO_PIN_SS,
-    .txe  = LMIC_UNUSED_PIN,
-    .rxe  = LMIC_UNUSED_PIN,
-    .rst  = SOC_GPIO_PIN_RST,
-    .dio  = {LMIC_UNUSED_PIN, LMIC_UNUSED_PIN, LMIC_UNUSED_PIN},
-    .busy = LMIC_UNUSED_PIN,    // was SOC_GPIO_PIN_TXE,
-    .tcxo = LMIC_UNUSED_PIN,
-};
 
 WebServer server ( 80 );
 
@@ -333,12 +322,6 @@ SensorQMI8658 imu;
 #endif /* EXCLUDE_IMU */
 #endif /* CONFIG_IDF_TARGET_ESP32S3 */
 
-#if defined(ENABLE_D1090_INPUT)
-#include <mode-s.h>
-
-mode_s_t state;
-#endif /* ENABLE_D1090_INPUT */
-
 static void IRAM_ATTR ESP32_PMU_Interrupt_handler() {
   portENTER_CRITICAL_ISR(&PMU_mutex);
   PMU_Irq = true;
@@ -361,7 +344,7 @@ static uint32_t ESP32_getFlashId()
 static uint64_t pinmap = 0;
 bool ESP32_pin_reserved(uint8_t pin, bool shared, const char *label)
 {
-    if (pin == SOC_UNUSED_PIN)
+    if (pin >63)
         return false;
     if (shared) {
         if (label)  Serial.printf("%s sharing pin %d\r\n", label, pin);   // just for info
@@ -373,7 +356,17 @@ bool ESP32_pin_reserved(uint8_t pin, bool shared, const char *label)
         return true;
     }
     pinmap |= pinmask;
-    if (label)  Serial.printf("Pin %d now reserved for %s\r\n", pin, label);
+    if (label) Serial.printf("Pin %d now reserved for %s\r\n", pin, label);
+    return false;
+}
+// just report whether the pin is available
+bool ESP32_pin_is_reserved(uint8_t pin)
+{
+    if (pin > 63)
+        return false;
+    uint64_t pinmask = ((uint64_t)1 << pin);
+    if (pinmap & pinmask)
+        return true;
     return false;
 }
 #if 0
@@ -455,6 +448,23 @@ static bool PMU_probe() {
 
 static void ESP32_setup()
 {
+#if defined(CONFIG_IDF_TARGET_ESP32)
+  // pull up the NSS pin of the T-Beam's on-board radio as early as possible
+  // - otherwise it may interfere with the add-on radio, if any
+  pinMode(SOC_GPIO_PIN_SS, INPUT_PULLUP);  // 18
+  // also pull up any pins that might be the NSS for an add-on radio module
+  pinMode( 2, INPUT_PULLUP);
+  pinMode( 4, INPUT_PULLUP);
+  pinMode(14, INPUT_PULLUP);
+  // also pull up any pins that might be the NSS for an add-on SD card
+  pinMode( 0, INPUT_PULLUP);
+  // also radio's MOSI pin in case shared by SD card
+  pinMode(27, INPUT_PULLUP);
+  // seems that the radio's busy pin (!) can also cause problems for an SD card on same SPI bus?
+  //pinMode(25, INPUT_PULLUP);
+  //pinMode(36, INPUT_PULLUP);
+#endif
+
 #if !defined(SOFTRF_ADDRESS)
 
   esp_err_t ret = ESP_OK;
@@ -543,6 +553,7 @@ static void ESP32_setup()
       break;
     case MakeFlashId(WINBOND_NEX_ID, WINBOND_NEX_W25Q128_V):
       hw_info.model = SOFTRF_MODEL_SKYWATCH;
+      hw_info.device_name = "Skywatch";
       esp32_board = ESP32_TTGO_T_WATCH;
       //Serial.println("Warning: T-watch AXP202 not supported");
       break;
@@ -551,6 +562,7 @@ static void ESP32_setup()
     case MakeFlashId(BOYA_ID, BOYA_BY25Q32AL):
     default:
       hw_info.model = SOFTRF_MODEL_PRIME_MK2;
+      hw_info.device_name = "T-Beam";
     //heap_caps_malloc_extmem_enable(1024);    // <<< try and make libraries use less RAM
       heap_caps_malloc_extmem_enable(2048);    // <<< try and make libraries use less RAM
 #elif defined(CONFIG_IDF_TARGET_ESP32S2)
@@ -571,13 +583,14 @@ static void ESP32_setup()
     uint32_t pkg_ver  = chip_ver & 0x7;
     if (pkg_ver == EFUSE_RD_CHIP_VER_PKG_ESP32PICOD4) {
       esp32_board    = ESP32_TTGO_V2_OLED;
-      lmic_pins.rst  = SOC_GPIO_PIN_TBEAM_RF_RST_V05;
-      lmic_pins.busy = SOC_GPIO_PIN_TBEAM_RF_BUSY_V08;
+      radio_pins.rst  = SOC_GPIO_PIN_TBEAM_RF_RST_V05;
+      radio_pins.busy = SOC_GPIO_PIN_TBEAM_RF_BUSY_V08;
     } else {
       hw_info.model    = SOFTRF_MODEL_STANDALONE;
       esp32_board      = ESP32_DEVKIT;
-      lmic_pins.busy   = LMIC_UNUSED_PIN;
-      lmic_pins.dio[0] = SOC_GPIO_PIN_DIO0;
+      //radio_pins.busy   = SOC_UNUSED_PIN;
+      radio_pins.irq = SOC_GPIO_PIN_DIO0;
+      radio_pins.irq_sx1276 = SOC_GPIO_PIN_DIO0;
     }
 #elif defined(CONFIG_IDF_TARGET_ESP32S2)
     esp32_board      = ESP32_S2_T8_V1_1;
@@ -750,8 +763,8 @@ static void ESP32_setup()
     } else {
 
         // no PMU
-        hw_info.revision = 2;
-        if (RF_SX12XX_RST_is_connected)
+        //hw_info.revision = 2;
+        //if (RF_SX12XX_RST_is_connected)
           hw_info.revision = 5;
 
         // see if restarting Wire1 will help OLED probe on no-PMU board:
@@ -762,11 +775,13 @@ static void ESP32_setup()
         Wire1.endTransmission();
     }
 
-    lmic_pins.rst  = SOC_GPIO_PIN_TBEAM_RF_RST_V05;
-    lmic_pins.busy = SOC_GPIO_PIN_TBEAM_RF_BUSY_V08;
+    radio_pins.rst  = SOC_GPIO_PIN_TBEAM_RF_RST_V05;
+    radio_pins.busy = SOC_GPIO_PIN_TBEAM_RF_BUSY_V08;
 
-    lmic_pins.dio[0] = SOC_GPIO_PIN_DIO0;
-    lmic_pins.dio[1] = SOC_GPIO_PIN_TBEAM_RF_DIO1_V08;   // for sx1262
+    //lmic_pins.dio[0] = SOC_GPIO_PIN_DIO0;
+    radio_pins.irq_sx1276 = SOC_GPIO_PIN_DIO0;
+    //lmic_pins.dio[1] = SOC_GPIO_PIN_TBEAM_RF_DIO1_V08;   // for sx1262 or LR2021
+    radio_pins.irq = SOC_GPIO_PIN_TBEAM_RF_DIO1_V08;   // for sx1262
 
     /* use middle button on T-Beam v1.x to turn off transmissions in winch mode */
     if (hw_info.model == SOFTRF_MODEL_PRIME_MK2) {
@@ -783,10 +798,9 @@ static void ESP32_setup()
 
 #if defined(CONFIG_IDF_TARGET_ESP32S2)
   } else if (esp32_board == ESP32_S2_T8_V1_1) {
-    lmic_pins.nss  = SOC_GPIO_PIN_T8_S2_LORA_SS;
-    lmic_pins.rst  = SOC_GPIO_PIN_T8_S2_LORA_RST;
-    //lmic_pins.busy = LMIC_UNUSED_PIN;
-    //lmic_pins.dio[0] = LMIC_UNUSED_PIN;
+    radio_pins.nss  = SOC_GPIO_PIN_T8_S2_LORA_SS;
+    radio_pins.rst  = SOC_GPIO_PIN_T8_S2_LORA_RST;
+    //lmic_pins.busy = SOC_UNUSED_PIN;
 
     pinMode(SOC_GPIO_PIN_T8_S2_PWR_EN, INPUT_PULLUP);
 
@@ -809,6 +823,7 @@ static void ESP32_setup()
     if (has_axp2101) {
       esp32_board   = ESP32_TTGO_T_BEAM_SUPREME;
       hw_info.model = SOFTRF_MODEL_PRIME_MK3; /* allow psramFound() to fail */
+      hw_info.device_name = "T-Beam-S3";
       hw_info.pmu   = PMU_AXP2101;
 
       /* inactivate tinyUF2 LED output setting */
@@ -1013,9 +1028,9 @@ static void ESP32_setup()
                        SOC_GPIO_PIN_S3_CONS_TX);
 #endif /* ARDUINO_USB_CDC_ON_BOOT */
 
-    lmic_pins.nss  = SOC_GPIO_PIN_S3_SS;
-    lmic_pins.rst  = SOC_GPIO_PIN_S3_RST;
-    lmic_pins.busy = SOC_GPIO_PIN_S3_BUSY;
+    radio_pins.nss  = SOC_GPIO_PIN_S3_SS;
+    radio_pins.rst  = SOC_GPIO_PIN_S3_RST;
+    radio_pins.busy = SOC_GPIO_PIN_S3_BUSY;
 
     ESP32_has_spiflash = SPIFlash->begin(possible_devices,
                                          EXTERNAL_FLASH_DEVICE_COUNT);
@@ -1227,7 +1242,7 @@ static void ESP32_post_init()
   if (hw_info.model == SOFTRF_MODEL_PRIME_MK2)
     Serial.println("Detected MODEL_PRIME_MK2");
   else
-    { Serial.print("Detected model "); Serial.println(hw_info.model); }
+    { Serial.print("Detected model "); Serial.println(hw_info.device_name); }
   Serial.print("hw_info.revision: "); Serial.println(hw_info.revision);
 
   Serial.println();
@@ -1250,9 +1265,9 @@ static void ESP32_post_init()
   Serial.print(F("GDL90 out - "));
   print_dest(settings->gdl90);
 
-#if !defined(EXCLUDE_D1090)
-  Serial.print(F("D1090 out - "));
-  print_dest(settings->d1090);
+#if defined(ENABLE_D1090_INPUT)
+  Serial.print(F("D1090 in -  "));
+  print_dest(settings->d1090_in);
 #endif
 
   Serial.println();
@@ -2093,95 +2108,150 @@ static void ESP32_EEPROM_extension(int cmd)
     // nothing to do
 }
 
-static void ESP32_SPI_begin()
+// on-board radio
+static void reserve_radio_pins()
 {
   switch (esp32_board)
   {
     case ESP32_S2_T8_V1_1:
-      SPI.begin(SOC_GPIO_PIN_T8_S2_SCK,  SOC_GPIO_PIN_T8_S2_MISO,
-                SOC_GPIO_PIN_T8_S2_MOSI, SOC_GPIO_PIN_T8_S2_SS);
+      radio_pins.miso = SOC_GPIO_PIN_S3_MISO;
+      radio_pins.sck  = SOC_GPIO_PIN_T8_S2_SCK;
+      radio_pins.mosi = SOC_GPIO_PIN_S3_MOSI;
+      radio_pins.nss  = SOC_GPIO_PIN_T8_S2_SS;
       break;
     case ESP32_S3_DEVKIT:
     case ESP32_TTGO_T_BEAM_SUPREME:
-      SPI.begin(SOC_GPIO_PIN_S3_SCK,  SOC_GPIO_PIN_S3_MISO,
-                SOC_GPIO_PIN_S3_MOSI, SOC_GPIO_PIN_S3_SS);
+      radio_pins.miso = SOC_GPIO_PIN_S3_MISO;
+      radio_pins.sck  = SOC_GPIO_PIN_S3_SCK;
+      radio_pins.mosi = SOC_GPIO_PIN_S3_MOSI;
+      radio_pins.nss  = SOC_GPIO_PIN_S3_SS;
       break;
     default:
-      SPI.begin(SOC_GPIO_PIN_SCK,  SOC_GPIO_PIN_MISO,
-                SOC_GPIO_PIN_MOSI, SOC_GPIO_PIN_SS);
-      ESP32_pin_reserved(SOC_GPIO_PIN_SCK,  false, (const char *) NULL);
-      ESP32_pin_reserved(SOC_GPIO_PIN_MISO, false, (const char *) NULL);
-      ESP32_pin_reserved(SOC_GPIO_PIN_MOSI, false, (const char *) NULL);
-      ESP32_pin_reserved(SOC_GPIO_PIN_SS,   false, (const char *) NULL);
+      radio_pins.miso = SOC_GPIO_PIN_MISO;
+      radio_pins.sck  = SOC_GPIO_PIN_SCK;
+      radio_pins.mosi = SOC_GPIO_PIN_MOSI;
+      radio_pins.nss  = SOC_GPIO_PIN_SS;
       break;
   }
+  (void) ESP32_pin_reserved(radio_pins.sck,  false, "radio SCK");
+  (void) ESP32_pin_reserved(radio_pins.mosi, false, "radio MOSI");
+  (void) ESP32_pin_reserved(radio_pins.miso, false, "radio MISO");
+  (void) ESP32_pin_reserved(radio_pins.nss,  false, "radio NSS");
+  //digitalWrite(radio_pins.nss, HIGH);     // prevent a glitch later
+  pinMode(radio_pins.nss, INPUT_PULLUP);
+  if (radio_pins.rst != SOC_UNUSED_PIN) {
+      (void) ESP32_pin_reserved(radio_pins.rst,  false, "radio RST");
+      digitalWrite(radio_pins.rst, HIGH);
+      pinMode(radio_pins.rst, INPUT_PULLUP);
+  }
+  if (radio_pins.irq != SOC_UNUSED_PIN)
+      (void) ESP32_pin_reserved(radio_pins.irq,  false, "radio IRQ");
+  if (hw_info.model == SOFTRF_MODEL_PRIME_MK2 && radio_pins.irq_sx1276 != SOC_UNUSED_PIN)
+      (void) ESP32_pin_reserved(radio_pins.irq_sx1276,  false, "sx1276 IRQ");
+  if (radio_pins.busy != SOC_UNUSED_PIN)
+      (void) ESP32_pin_reserved(radio_pins.busy,  false, "radio BUSY");
 }
 
-static void ESP32_swSer_begin(unsigned long baud)
+static void ESP32_SPI_begin()
+{
+  digitalWrite(radio_pins.nss, HIGH);   // prevent glitch when it is set to OUTPUT
+  SPI.begin(radio_pins.sck, radio_pins.miso, radio_pins.mosi, radio_pins.nss);
+}
+
+static uint8_t gnss_rx_pin = SOC_UNUSED_PIN;
+static uint8_t gnss_tx_pin = SOC_UNUSED_PIN;
+uint8_t ESP_gnss_pps_pin = SOC_UNUSED_PIN;
+
+static void reserve_gnss_pins()
 {
   if (hw_info.model == SOFTRF_MODEL_PRIME_MK2) {
-
     Serial.print(F("INFO: TTGO T-Beam rev. "));
     Serial.print(hw_info.revision);
     Serial.println(F(" is detected."));
-
     if (settings->gnss_pins == EXT_GNSS_39_4) {
       if (hw_info.revision < 8) {
           if (ESP32_pin_reserved(Serial0AltRxPin, false, "EXT GNSS RX")) return;
           if (ESP32_pin_reserved(Serial2TxPin,    false, "EXT GNSS TX")) return;
           Serial.println(F("Connecting to external GNSS on pins VP,4"));
-          Serial_GNSS_In.begin(baud, SERIAL_IN_BITS,
-                               Serial0AltRxPin,
-                               Serial2TxPin);
+          gnss_rx_pin = Serial0AltRxPin;  // VP = 36
+          gnss_tx_pin = Serial2TxPin;
       } else {
           if (ESP32_pin_reserved(Serial2RxPin, false, "EXT GNSS RX")) return;
           if (ESP32_pin_reserved(Serial2TxPin, false, "EXT GNSS TX")) return;
           Serial.println(F("Connecting to external GNSS on pins VN,4"));
-          Serial_GNSS_In.begin(baud, SERIAL_IN_BITS,
-                               Serial2RxPin,
-                               Serial2TxPin);  // Serial1, but the pins Serial2 could have used
+          gnss_rx_pin = Serial2RxPin;  // VN = 39
+          gnss_tx_pin = Serial2TxPin;  // Serial1, but the pins Serial2 could have used
       }
     } else if (settings->gnss_pins == EXT_GNSS_13_2) {
       if (ESP32_pin_reserved(SOC_GPIO_PIN_TBEAM_SDA, false, "EXT GNSS RX")) return;
       if (ESP32_pin_reserved(SOC_GPIO_PIN_TBEAM_SCL, false, "EXT GNSS TX")) return;
       Serial.println(F("Connecting to external GNSS on pins 13,2"));
-      Serial_GNSS_In.begin(baud, SERIAL_IN_BITS,
-                           SOC_GPIO_PIN_TBEAM_SDA,
-                           SOC_GPIO_PIN_TBEAM_SCL);   // the pins BMP (& OLED) could have used
+      gnss_rx_pin = SOC_GPIO_PIN_TBEAM_SDA;
+      gnss_tx_pin = SOC_GPIO_PIN_TBEAM_SCL;   // the pins BMP (& OLED) could have used
     } else if (settings->gnss_pins == EXT_GNSS_15_14) {
       if (hw_info.revision < 8) {
           if (ESP32_pin_reserved(SOC_GPIO_PIN_VOICE,  false, "EXT GNSS RX")) return;
           if (ESP32_pin_reserved(SOC_GPIO_PIN_BUZZER, false, "EXT GNSS TX")) return;
           Serial.println(F("Connecting to external GNSS on pins 25,14"));
-          Serial_GNSS_In.begin(baud, SERIAL_IN_BITS,
-                           SOC_GPIO_PIN_VOICE,
-                           SOC_GPIO_PIN_BUZZER);
+          gnss_rx_pin = SOC_GPIO_PIN_VOICE;   // 25
+          gnss_tx_pin = SOC_GPIO_PIN_BUZZER;  // 14
       } else {
           if (ESP32_pin_reserved(SOC_GPIO_PIN_BUZZER2, false, "EXT GNSS RX")) return;
           if (ESP32_pin_reserved(SOC_GPIO_PIN_BUZZER,  false, "EXT GNSS TX")) return;
           Serial.println(F("Connecting to external GNSS on pins 15,14"));
-          Serial_GNSS_In.begin(baud, SERIAL_IN_BITS,
-                           SOC_GPIO_PIN_BUZZER2,
-                           SOC_GPIO_PIN_BUZZER);
+          gnss_rx_pin = SOC_GPIO_PIN_BUZZER2;  // 15
+          gnss_tx_pin = SOC_GPIO_PIN_BUZZER;   // 14
       }
-    } else if (hw_info.revision >= 8) {
-      Serial.println(F("Connecting to internal GNSS"));
-      Serial_GNSS_In.begin(baud, SERIAL_IN_BITS,
-                           SOC_GPIO_PIN_TBEAM_V08_RX,
-                           SOC_GPIO_PIN_TBEAM_V08_TX);
     } else {
       Serial.println(F("Connecting to internal GNSS"));
-      Serial_GNSS_In.begin(baud, SERIAL_IN_BITS,
-                           SOC_GPIO_PIN_TBEAM_V05_RX,
-                           SOC_GPIO_PIN_TBEAM_V05_TX);
+      if (hw_info.revision >= 8) {
+          gnss_rx_pin = SOC_GPIO_PIN_TBEAM_V08_RX;
+          gnss_tx_pin = SOC_GPIO_PIN_TBEAM_V08_TX;
+      } else {
+          gnss_rx_pin = SOC_GPIO_PIN_TBEAM_V05_RX;
+          gnss_tx_pin = SOC_GPIO_PIN_TBEAM_V05_TX;
+      }
+      if (ESP32_pin_reserved(gnss_rx_pin, false, "INT GNSS RX")) return;
+      if (ESP32_pin_reserved(gnss_tx_pin,  false, "INT GNSS TX")) return;
     }
+    if (settings->gnss_pins == EXT_GNSS_NONE) {
+        if (hw_info.revision >= 8 || settings->ppswire == 1)
+            ESP_gnss_pps_pin = SOC_GPIO_PIN_TBEAM_V08_PPS;
+    } else if (settings->ppswire == 1 || settings->ppswire == Serial0AltRxPin) {
+        ESP_gnss_pps_pin = Serial0AltRxPin;           // "VP" pin used for external GNSS PPS
+        if (hw_info.revision < 8) {
+            if (settings->gnss_pins == EXT_GNSS_39_4)
+                ESP_gnss_pps_pin = SOC_GPIO_PIN_VOICE;   // pin 25 for PPS - VP is used for rx
+            if (settings->baudrate2 != BAUD_DEFAULT) {
+                // if VP is used for aux serial, use pin 25 for PPS if possible
+                if (settings->gnss_pins == EXT_GNSS_13_2)
+                    ESP_gnss_pps_pin = SOC_GPIO_PIN_VOICE;
+                else
+                    ESP_gnss_pps_pin = SOC_UNUSED_PIN;
+            }
+        } else {   // hw_info.revision >= 8
+            if (settings->sd_card == SD_CARD_13_VP) {
+                if (settings->voice == VOICE_OFF && settings->strobe == STROBE_OFF)
+                    ESP_gnss_pps_pin = SOC_GPIO_PIN_VOICE;   // pin 25 for PPS
+                else
+                    ESP_gnss_pps_pin = SOC_UNUSED_PIN;
+            }
+        }
+    } else if (settings->ppswire) {
+        ESP_gnss_pps_pin = settings->ppswire;   // specifies actual GPIO number
+    }
+    if (ESP_gnss_pps_pin != SOC_UNUSED_PIN) {
+       if (ESP32_pin_reserved(ESP_gnss_pps_pin,  false, "GNSS PPS"))
+           ESP_gnss_pps_pin = SOC_UNUSED_PIN;
+    }
+    if (ESP_gnss_pps_pin == SOC_UNUSED_PIN)
+       Serial.println(F("warning: GNSS PPS not used"));
+
   } else if (hw_info.model == SOFTRF_MODEL_PRIME_MK3) {
-
     Serial.println(F("INFO: TTGO T-Beam Supreme is detected."));
-
-    Serial_GNSS_In.begin(baud, SERIAL_IN_BITS,
-                         SOC_GPIO_PIN_S3_GNSS_RX,
-                         SOC_GPIO_PIN_S3_GNSS_TX);
+    gnss_rx_pin  = SOC_GPIO_PIN_S3_GNSS_RX;
+    gnss_tx_pin  = SOC_GPIO_PIN_S3_GNSS_TX;
+    ESP_gnss_pps_pin = SOC_GPIO_PIN_S3_GNSS_PPS;
 
   } else {
     if (esp32_board == ESP32_TTGO_T_WATCH) {
@@ -2191,30 +2261,34 @@ static void ESP32_swSer_begin(unsigned long baud)
       Serial.print(F("INFO: TTGO T3 rev. "));
       Serial.print(hw_info.revision);
       Serial.println(F(" is detected."));
-      Serial_GNSS_In.begin(baud, SERIAL_IN_BITS,
-                           TTGO_V2_PIN_GNSS_RX, TTGO_V2_PIN_GNSS_TX);
+      gnss_rx_pin = TTGO_V2_PIN_GNSS_RX;
+      gnss_tx_pin = TTGO_V2_PIN_GNSS_TX;
     } else if (esp32_board == ESP32_S2_T8_V1_1) {
       Serial.println(F("INFO: TTGO T8_S2 rev. 1.1 is detected."));
-      Serial_GNSS_In.begin(baud, SERIAL_IN_BITS,
-                           SOC_GPIO_PIN_T8_S2_GNSS_RX,
-                           SOC_GPIO_PIN_T8_S2_GNSS_TX);
+      gnss_rx_pin = SOC_GPIO_PIN_T8_S2_GNSS_RX;
+      gnss_tx_pin = SOC_GPIO_PIN_T8_S2_GNSS_TX;
     } else if (esp32_board == ESP32_S3_DEVKIT) {
       Serial.println(F("INFO: ESP32-S3 DevKit is detected."));
-      Serial_GNSS_In.begin(baud, SERIAL_IN_BITS,
-                           SOC_GPIO_PIN_S3_GNSS_RX, SOC_GPIO_PIN_S3_GNSS_TX);
+      gnss_rx_pin = SOC_GPIO_PIN_S3_GNSS_RX;
+      gnss_tx_pin = SOC_GPIO_PIN_S3_GNSS_TX;
     } else {
       /* open Standalone's GNSS port */
-      Serial_GNSS_In.begin(baud, SERIAL_IN_BITS,
-                           SOC_GPIO_PIN_GNSS_RX, SOC_GPIO_PIN_GNSS_TX);
+      gnss_rx_pin = SOC_GPIO_PIN_GNSS_RX;
+      gnss_tx_pin = SOC_GPIO_PIN_GNSS_TX;
     }
   }
-
-  /* Default Rx buffer size (256 bytes) is sometimes not big enough */
-  // Serial_GNSS_In.setRxBufferSize(512);
 
   /* Need to gather some statistics on variety of flash IC usage */  // <<< why here?
   Serial.print(F("Flash memory ID: "));
   Serial.println(ESP32_getFlashId(), HEX);
+}
+
+static void ESP32_swSer_begin(unsigned long baud)
+{
+  if (gnss_rx_pin != SOC_UNUSED_PIN && gnss_tx_pin != SOC_UNUSED_PIN)
+      Serial_GNSS_In.begin(baud, SERIAL_IN_BITS, gnss_rx_pin, gnss_tx_pin);
+  else
+      Serial.println(F("warning: GNSS serial connection not started"));
 }
 
 static void ESP32_swSer_enableRx(boolean arg)
@@ -2255,11 +2329,15 @@ static byte ESP32_Display_setup()
 
     } else if (hw_info.model == SOFTRF_MODEL_PRIME_MK2) {
 
-        // Start up Wire here rather than in ESP32_setup since we need to look at settings
-        // OLED probe (here) and Baro probe try both wires
-        ESP32_pin_reserved(SOC_GPIO_PIN_TBEAM_SDA, true, "Wire");  // allow re-use of these pins later
-        ESP32_pin_reserved(SOC_GPIO_PIN_TBEAM_SCL, true, "Wire");
-        Wire.begin(SOC_GPIO_PIN_TBEAM_SDA, SOC_GPIO_PIN_TBEAM_SCL);    // GPIO 13,2
+        bool no_conflict = ESP32_pin_is_reserved(SOC_GPIO_PIN_TBEAM_SDA) == false
+                        && ESP32_pin_is_reserved(SOC_GPIO_PIN_TBEAM_SCL) == false;
+        if (no_conflict) {
+          // Start up Wire here rather than in ESP32_setup since we need to look at settings
+          // OLED probe (here) and Baro probe try both wires
+          ESP32_pin_reserved(SOC_GPIO_PIN_TBEAM_SDA, true, "Wire");  // allow re-use of these pins later
+          ESP32_pin_reserved(SOC_GPIO_PIN_TBEAM_SCL, true, "Wire");
+          Wire.begin(SOC_GPIO_PIN_TBEAM_SDA, SOC_GPIO_PIN_TBEAM_SCL);    // GPIO 13,2
+        }
 
         Wire1.beginTransmission(SSD1306_OLED_I2C_ADDR);      // GPIO 21,22
         has_oled = (Wire1.endTransmission() == 0);
@@ -2268,7 +2346,7 @@ static byte ESP32_Display_setup()
           rval = DISPLAY_OLED_TTGO;
           Serial.println(F("u8x8_ttgo OLED found at pins 21,22"));
         } else {
-          if (settings->gnss_pins != EXT_GNSS_13_2) {
+          if (no_conflict) {
             Wire.beginTransmission(SSD1306_OLED_I2C_ADDR);      // GPIO 13,2
             has_oled = (Wire.endTransmission() == 0);
           }
@@ -2591,10 +2669,10 @@ static void ESP32_Display_fini(int reason)
 {
   if (hw_info.model == SOFTRF_MODEL_PRIME_MK2) {
     if (hw_info.revision >= 8) {
-      // if Serial2 or external GNSS used this pin,
+      // if Serial2 or external GNSS or add-on LR2021 used this pin,
       // turn red LED back on to show shutdown in progress
 #if (Serial2TxPin == SOC_GPIO_PIN_TBEAM_LED_V11)
-      if (has_serial2 || settings->rx1090 != ADSB_RX_NONE) {
+      if (has_serial2 || settings->rx2_type == ADSB_RX_GNS5892) {
           has_serial2 = false;    // in NMEA.cpp
           delay(300);
           Serial2.end();
@@ -2603,6 +2681,7 @@ static void ESP32_Display_fini(int reason)
       if (settings->gnss_pins == EXT_GNSS_39_4) {
           Serial_GNSS_In.end();
       }
+      // RF_shutdown() has called end() on the radio SPI
       delay(300);
       pinMode(SOC_GPIO_PIN_TBEAM_LED_V11, OUTPUT);
       digitalWrite(SOC_GPIO_PIN_TBEAM_LED_V11, LOW);
@@ -2877,8 +2956,7 @@ static bool ESP32_Baro_setup()
 
   } else if (hw_info.model != SOFTRF_MODEL_PRIME_MK2) {
 
-    if ((hw_info.rf != RF_IC_SX1276 && hw_info.rf != RF_IC_SX1262) ||
-        RF_SX12XX_RST_is_connected) {
+    if (hw_info.rf != RF_IC_SX1276 && hw_info.rf != RF_IC_SX1262) {   // why?
       return false;
     }
 
@@ -3206,6 +3284,15 @@ void ESP32_charge_mode()
     ESP32_Display_fini(SOFTRF_SHUTDOWN_CHARGE);
     ESP32_Button_fini();
     ESP32_fini(SOFTRF_SHUTDOWN_CHARGE);  // set blue LED to charge mode & shut down
+}
+
+void ESP32_reserve_pins()
+{
+    // possibly reserve pins 13,2 before OLED and Baro setup
+    // because RF_setup() happens later, after display and baro setup.
+    reserve_radio_pins();
+    reserve_gnss_pins();
+    reserve_radio2_pins();
 }
 
 #if defined(CONFIG_IDF_TARGET_ESP32S2) || defined(CONFIG_IDF_TARGET_ESP32S3)

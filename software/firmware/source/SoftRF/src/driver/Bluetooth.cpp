@@ -1174,12 +1174,12 @@ static void bt_app_av_state_disconnecting(uint16_t event, void *param)
 #include "GNSS.h"
 #include "RF.h"
 #include "../protocol/radio/Legacy.h"
+#include "../protocol/radio/ES1090.h"
 #include "Baro.h"
 #include "Settings.h"
 #include "Buzzer.h"
 #include "../protocol/data/NMEA.h"
 #include "../protocol/data/GDL90.h"
-#include "../protocol/data/D1090.h"
 
 #if defined(BLE_SENSORS)
 
@@ -1373,7 +1373,8 @@ void startAdv(void)
   bool no_data = (settings->nmea_out  != DEST_BLUETOOTH  &&
                   settings->nmea_out2 != DEST_BLUETOOTH  &&
                   settings->gdl90     != DEST_BLUETOOTH  &&
-                  settings->d1090     != DEST_BLUETOOTH);
+                  settings->gdl90_in  != DEST_BLUETOOTH  &&
+                  settings->d1090_in  != DEST_BLUETOOTH);
 
   // Advertising packet
 

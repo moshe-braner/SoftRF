@@ -1,51 +1,30 @@
 /*
  * SoftRF(.ino) firmware
- * Copyright (C) 2016-2021 Linar Yusupov
+  *
+ * This version of SoftRF by Moshe Braner
+ * http://github.com/moshe-braner/SoftRF
  *
- * Author: Linar Yusupov, linar.r.yusupov@gmail.com
- *
- * Web: http://github.com/lyusupov/SoftRF
+ * Based on the SoftRF project by Linar Yusupov
+ * http://github.com/lyusupov/SoftRF
  *
  * Credits:
- *   Arduino core for ESP8266 is developed/supported by ESP8266 Community (support-esp8266@esp8266.com)
- *   AVR/Arduino nRF905 Librarrfy/Driver is developed by Zak Kemble, contact@zakkemble.co.uk
  *   flarm_decode is developed by Stanislaw Pusep, http://github.com/creaktive
  *   Arduino Time Library is developed by Paul Stoffregen, http://github.com/PaulStoffregen
  *   "Aircraft" and MAVLink Libraries are developed by Andy Little
  *   TinyGPS++ and PString Libraries are developed by Mikal Hart
- *   Adafruit NeoPixel Library is developed by Phil Burgess, Michael Miller and others
  *   TrueRandom Library is developed by Peter Knight
- *   IBM LMIC and Semtech Basic MAC frameworks for Arduino are maintained by Matthijs Kooijman
- *   ESP8266FtpServer is developed by David Paiva
  *   Lib_crc is developed by Lammert Bies
  *   OGN library is developed by Pawel Jalocha
  *   NMEA library is developed by Timur Sinitsyn, Tobias Simon, Ferry Huberts
- *   ADS-B encoder C++ library is developed by yangbinbin (yangbinbin_ytu@163.com)
  *   Arduino Core for ESP32 is developed by Hristo Gochkov
  *   ESP32 BT SPP library is developed by Evandro Copercini
- *   Adafruit BMP085 library is developed by Limor Fried and Ladyada
  *   Adafruit BMP280 library is developed by Kevin Townsend
- *   Adafruit MPL3115A2 library is developed by Limor Fried and Kevin Townsend
  *   U8g2 monochrome LCD, OLED and eInk library is developed by Oliver Kraus
  *   NeoPixelBus library is developed by Michael Miller
- *   jQuery library is developed by JS Foundation
  *   EGM96 data is developed by XCSoar team
- *   BCM2835 C library is developed by Mike McCauley
- *   SimpleNetwork library is developed by Dario Longobardi
- *   ArduinoJson library is developed by Benoit Blanchon
- *   Flashrom library is part of the flashrom.org project
- *   Arduino Core for TI CC13X0 and CC13X2 is developed by Robert Wessels
- *   EasyLink library is developed by Robert Wessels and Tony Cave
- *   Dump978 library is developed by Oliver Jowett
- *   FEC library is developed by Phil Karn
  *   AXP202X library is developed by Lewis He
- *   Arduino Core for STM32 is developed by Frederic Pillon
  *   TFT library is developed by Bodmer
- *   STM32duino Low Power and RTC libraries are developed by Wi6Labs
- *   Basic MAC library is developed by Michael Kuyper
  *   LowPowerLab SPIFlash library is maintained by Felix Rusu
- *   Arduino core for ASR650x is developed by Aaron Lee (HelTec Automation)
- *   ADXL362 library is developed by Anne Mahaffey
  *   Arduino Core for nRF52 and TinyUSB library are developed by Ha Thach
  *   Arduino-NVM library is developed by Frank Holtz
  *   AceButton library is developed by Brian Park
@@ -54,10 +33,11 @@
  *   U8g2 fonts for Adafruit GFX are developed by Oliver Kraus
  *   Adafruit SPIFlash and SleepyDog libraries are developed by Adafruit Industries
  *   SdFat library is developed by Bill Greiman
- *   Arduino MIDI library is developed by Francois Best (Forty Seven Effects)
  *   Arduino uCDB library is developed by Ioulianos Kakoulidis
  *   Wind estimation and collision algorithm for circling aircraft by Moshe Braner
  *   Optimized ADS-B decoding by Moshe Braner
+ *   RadioLib by Jan Gromes et al
+ *   And many others not mentioned here
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -122,6 +102,7 @@
 container_t ThisAircraft;
 
 hardware_info_t hw_info = {
+  .device_name = "DevKit",
   .model    = DEFAULT_SOFTRF_MODEL,
   .revision = 0,
   .soc      = SOC_NONE,
@@ -266,6 +247,8 @@ void setup()
   // if both battery & USB power, shut down and just charge
   // - will display a message & sound the buzzer
   ESP32_charge_mode();
+  // choose pins for GNSS and radio
+  ESP32_reserve_pins();
 #endif
 
 //Serial.println(F("calling Baro_setup()..."));
@@ -339,7 +322,7 @@ Serial.println(ESP.getFreePsram());
   NMEA_setup();
 
 #if defined(ESP32)
-  if (settings->rx1090 == ADSB_RX_GNS5892)
+  if (settings->rx2_type == ADSB_RX_GNS5892)
       gns5892_setup();
 #endif
 
@@ -422,6 +405,7 @@ Serial.println("");
 
 void shutparts()
 {
+Serial.println("shutparts()...");
   SoC->WDT_fini();
   if (SoC->Bluetooth_ops)
      SoC->Bluetooth_ops->fini();
@@ -438,12 +422,14 @@ void shutparts()
   SoC->swSer_enableRx(false);
   Buzzer_fini();
 #if defined(ESP32)
+Serial.println("calling Voice_fini()...");
   Voice_fini();
   Strobe_fini();
   Web_fini();
   NMEA_fini();
   WiFi_fini();
 #endif
+Serial.println("calling RF_Shutdown()...");
   RF_Shutdown();
   if (SoC->USB_ops)
      SoC->USB_ops->fini();
@@ -457,6 +443,7 @@ void shutdown(int reason)
 //Serial.println("shutdown()...");
   shutparts();
   SoC->Display_fini(reason);
+  Baro_fini();
   SoC->Button_fini();
   SoC_fini(reason);
 }
@@ -1119,6 +1106,8 @@ void gpsbridge()
 
 void loop()
 {
+
+//Serial.println("calling RF_loop()");
   // Do common RF stuff first
   if (settings->mode != SOFTRF_MODE_GPSBRIDGE)
     RF_loop();
@@ -1126,6 +1115,7 @@ void loop()
   switch (settings->mode)
   {
   case SOFTRF_MODE_NORMAL:
+//Serial.println("calling normal()");
     normal();
     break;
 #if !defined(EXCLUDE_TEST_MODE)
@@ -1157,15 +1147,19 @@ void loop()
   }
 
   // Show status info on tiny OLED display
+//Serial.println("calling Display_loop()");
   SoC->Display_loop();
 
   // battery status LED
+//Serial.println("calling LED_loop()");
   LED_loop();
 
   // Handle DNS
+//Serial.println("calling WiFi_loop()");
   WiFi_loop();
 
   // Handle Web
+//Serial.println("calling Web_loop()");
   Web_loop();
 
   // Handle OTA update.
@@ -1175,6 +1169,7 @@ void loop()
   Logger_loop();
 #endif /* LOGGER_IS_ENABLED */
 
+//Serial.println("calling Soc_loop()");
   SoC->loop();
 
   if (SoC->Bluetooth_ops) {
@@ -1189,6 +1184,7 @@ void loop()
      SoC->UART_ops->loop();
   }
 
+//Serial.println("calling Battery_loop()");
   Battery_loop();
 
   SoC->Button_loop();

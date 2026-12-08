@@ -4,7 +4,7 @@ Preliminary Documentation for Moshe Braner's version of SoftRF
 
 By Moshe Braner
 
-This version last updated Oct 5, 2027 to fit software version MB208
+This version last updated Dec 5, 2026 to fit software version MB210
 Get the latest version here:
   https://github.com/moshe-braner/SoftRF/blob/master/software/firmware/documentation
 or direct link:
@@ -43,7 +43,7 @@ pflaa_cs - 1 (default) to include "callsign" after hex ID in PFLAA sentences, 0 
 expire - number of seconds to keep reporting traffic not heard from - 1-30, default=5
     (note: the display device may keep reporting for longer, e.g., XCsoar for 5 more seconds)
 
-altprotocol - default=0, meaning none.  Set to 1 (OGNTP), 6 (Legacy), 7 (Latest) or 8 (ADS-L MDR) to transmit in an alternative protocol once every 4 seconds.  This is if the main protocol is also 1, 6, 7 or 8.  The motivation being to take advantage of the better Forward Error Correction that is incorporated into the OGNTP to get effective tracking by ground stations to longer distances.  Or, to add ADS-L e-conspicuity where required or desired.  If altprotocol=1 and relay is enabled and there is landed-out traffic to be relayed, it is also relayed in the OGNTP protocol, taking priority over self-reporting, once per 16 seconds.  New version mb204: Can mix Latest (or ADS-L) and either FANET or PAW, or even FANET & PAW, and time-slicing will be used to transmit and receive in both protocols.  Note that the same ID will be transmitted in all protocols used, including FANET (ignoring the convention for FANET to use a "vendor ID for the first 2 hex digits").  If you have registered a FANET ID, and you don't want to change it, then use the "override" id_method setting to force that ID - but that ID will then be sent in the other protocols too.
+altprotocol - default=0, meaning none.  Set to 1 (OGNTP), 6 (Legacy), 7 (Latest) or 8 (ADS-L MDR) to transmit in an alternative protocol once every 4 seconds.  This is if the main protocol is also 1, 6, 7 or 8.  The motivation being to take advantage of the better Forward Error Correction that is incorporated into the OGNTP to get effective tracking by ground stations to longer distances.  Or, to add ADS-L e-conspicuity where required or desired.  If altprotocol=1 and relay is enabled and there is landed-out traffic to be relayed, it is also relayed in the OGNTP protocol, taking priority over self-reporting, once per 16 seconds.  New since version mb204: Can mix Latest (or ADS-L) and either FANET (5) or PAW (2), or even FANET & PAW, and time-slicing will be used to transmit and receive in both protocols.  Note that the same ID will be transmitted in all protocols used, including FANET (ignoring the convention for FANET to use a "vendor ID for the first 2 hex digits").  If you have registered a FANET ID, and you don't want to change it, then use the "override" id_method setting to force that ID - but that ID will then be sent in the other protocols too, if used.  New since version mb210: on devices with the LR2021 radio module on-board (namely the Seeed X1) can set altprotocol to 3 for part-time ADS-B reception with no additional hardware.
 
 flr_adsl - default=0.  If set to 1, some reception will be in simultaneous Latest+ADS-L mode, and also some transmission will happen in those protocols.  In dual-protocol modes Latest+FANET, Latest+PAW and Latest+OGNTP, will also transmit in ADS-L occasionally.  In dual-protocol modes PAW+FANET and FANET+PAW, enabling flr_adsl means SoftRF will transmit and receive in *four* protocols at once.  Recommendation: set flr_adsl=1 in the EU, where ADS-L is already being used by some aircraft.
 
@@ -69,9 +69,10 @@ baud_rate - baud rate code (1=4800 2=9600 3=19200 4=38400 5=57600 6=115200) for 
 
 gdl90 - GDL90 output: this is for a different local data transfer protocol, usually leave Off (0).  If used, should not choose the same destination (e.g., UDP) as an NMEA output destination.
 
-d1090 - Dump1090: yet another local data output protocol, usually leave Off (0).  If used, should not choose the same destination (e.g., UDP) as an NMEA output destination.
-
 gdl90_in - GDL90 input: this is for importing data from an external ADS-B receiver (such as Stratux) in GLD90 format, else leave Off.  GDL90 uses UDP port 4000, while NMEA uses 10110.  Cannot use the same port for both input and output.  Values: same codes as for nmea_out: 0=off 1=serial 2=UDP 3=TCP 4=USB 5=BT 6=secondary serial.  Incoming GDL90 data is filtered with the distance and relative-altitude limits specified in the settings "hrange1090" (km) and "vrange1090" (hundreds of meters).
+
+d1090_in - Dump1090 input: this is for importing data from an external ADS-B receiver in Dump1090 format, else leave Off.
+If used, should not choose the same destination (e.g., UDP) as an NMEA output destination.  Values: same codes as for nmea_out.  Incoming Dump1090 data is filtered with the distance and relative-altitude limits specified in the settings "hrange1090" (km) and "vrange1090" (hundreds of meters).  Note: this is separate from the "rx2_type" setting, do not use both at the same time.  This only processes ADS-B ES1090 signals, not Mode S, the 'set1090' setting has no effect.
 
 logflight - IGC flight log: 0=off, 1=always, 2=when airborne, 3=when airborne and also report near traffic, 4=also report far-away and non-airborne traffic (not recommended unless you have an SD card attached)
 
@@ -105,11 +106,11 @@ baudrate2 - baud rate code (0=off 2=9600 3=19200 4=38400 etc) for the secondary 
 
 invert2 - Aux/Secondary Serial Port Logic: "Normal" to connect to TTL serial devices or a chip that converts to RS232. "Inverted" to connect to RS232 devices without a conversion chip (output voltage may not suffice - see section on connecting devices in the user guide).
 
-rx1090 - Internal ADS-B Receiver: here can activate use of a GNS5892 ADS-B receiver module if installed. See the section in the user guide about connecting an ADS-B receiver.
+rx2_type - Additional receiver (for ADS-B): here can activate use of an add-on LR2021 (values 2-8), or a GNS5892 ADS-B receiver module (value 1), if installed.  See the section in the user guide about connecting an ADS-B receiver.  Note: this is separate from the "d1090_in" setting, do not use both at the same time.  If the main radio is an LR2021, can receive ADS-B via the protocol setting, without an add-on receiver, in that case leave rx2_type as "0".  Conversely, if ADS-B reception is via an add-on receiver, altprotocol can be something else (or none).
 
-mode_s - The GNS5892 module can also receive Mode S (but not Mode C) transponder messages.  These only report altitude, not position.  A non-directional alarm may be generated based on signal strength.  Use a nonzero value in this setting to activate processing of Mode S messages.  In high traffic areas this may interfere somewhat with the processing of messages from the 868/915 MHz radio, so keep this off ("0") unless your area has a lot of Mode S traffic that lacks ADS-B output capability.  (In the USA there seem to be very few Mode-S-only aircraft, but there are more in Europe.)  From version MB149, the signal strength thresholds for Mode S alarms auto-calibrate over time, based on ADS-B traffic that passes close by.  Until enough data has been collected, default thresholds are used.  To clear the data and restart data collection while using the default thresholds, e.g., after changing to a different antenna, delete the "rssidist.txt" file in the flash memory.  From version MB153 the default thresholds can be adjusted by the value (1 to 9) given in the "mode_s" setting.  A higher value means alarms will be generated for weaker signals.  This does not change the "gain" of any actual circuit, it only changes the interpretation of the RSSI numbers reported by the GNS5892.  Try "3" first unless you have a very poor antenna type or location.  The defaults have no effect once enough auto-calibrate data has been collected.  "Enough" means 100 ADS-B position samples under 1km distance.  Additional data will be collected later too.
+gain1090 - affects reception of weak and strong ADS-B signals.  The default is 0.  For the LR2021 this is the "gain", where "0" means automatic, otherwise 1 (least sensitive) through 13 (most sensitive).  Optionally a multiple of 16 can be added to it to enable the LNA "boost" which further increases sensitivity, from 1 times 16 to 7 times 16.  For example, the most sensitive setting is 13+7*16 = 125.  The default of 0 may be OK for awareness of nearby ADS-B traffic.  For the GNS5892 the 'gain1090' setting is the "comparator offset" minus 100, can be a negative value, the default 0 works OK.
 
-rx1090x - the GNS5892 "comparator offset".  The default is 100.  This value can affect the reception of weak signals.  For awareness of nearby traffic the default is fine.
+set1090 - For the LR2021, this setting currently selects the ADS-B packet filtering, with values 0,1,2,3 (look for "opt_df17" in the source code) - the default is 3.  This can be changed during the run (via PSRFS,0,set1090,x*xx).  In the future the set1090 setting may code other options, e.g., the protocol to listen to in the add-on LR2021 (currently always ADS-B ES1090).  The GNS5892 module, if installed, can also receive Mode S (but not Mode C) transponder messages.  These only report altitude, not position.  A non-directional alarm may be generated based on signal strength.  Use a nonzero value in this setting to activate processing of Mode S messages on the GNS5892.  In high traffic areas this may interfere somewhat with the processing of messages from the 868/915 MHz radio, so keep this off ("0") unless your area has a lot of Mode S traffic that lacks ADS-B output capability.  (In the USA there seem to be very few Mode-S-only aircraft, but there are more in Europe.)  The signal strength thresholds for Mode S alarms auto-calibrate over time, based on ADS-B traffic that passes close by.  Until enough data has been collected, default thresholds are used.  To clear the data and restart data collection while using the default thresholds, e.g., after changing to a different antenna, delete the "rssidist.txt" file in the flash memory.  The default thresholds can be adjusted by the value (1 to 9) given in the "set1090" setting.  A higher value means alarms will be generated for weaker signals.  This does not change the "gain" of any actual circuit, it only changes the interpretation of the RSSI numbers reported by the GNS5892.  Try "3" first unless you have a very poor antenna type or location.  The defaults have no effect once enough auto-calibrate data has been collected.  "Enough" means 100 ADS-B position samples under 1km distance.  Additional data will be collected later too.
 
 hrange1090 - horizontal reporting range for ADS-B (or GDL90_in) traffic, in km 
 vrange1090 - vertical reporting range for ADS-B (or GDL90_in) traffic, in hundreds of meters
@@ -137,6 +138,8 @@ tcpport - Host port (if TCP client): Choose the port to which the TCP client con
 alt_udp - UDP Port for NMEA output: can choose 10111 instead of the default 10110.
 
 rfc - Radio frequency correction, +- up to 30 KHz, for sx1276 only.  Only accessible via editing the settings.txt file.  Only use this if you have reliable information (e.g., from OGN ground stations) telling you that your device is a bit off-frequency.
+
+rfe - this is not a "setting", it only reports a measurement of the average radio frequency error, in KHz, measured in a receiver, relative to another device that transmits.  This only works in the FANET protocol on the LR2021, on the sx1276 it also works in the FSK modes: Latest, ADS-L, OGNTP, PAW.  It does not work on the sx1262 nor the LR1110.  It is best to sample for several minutes.  While sampling, the running average rfe is reported in the serial output, and on the T-Beam also in the status web page (but not the settings page).  If you save the settings, you can later read the rfe in the settings.txt file.  When SoftRF is started it does NOT read the previous rfe value from the settings file, instead it start an independent new measurement.
 
 gnss_pins - GNSS module connection: the default (0) is the internal GNSS.  If an external one is connected, use this setting to specify which pins it is connected to.  Values: 0=Internal, 1=pins 39 & 4, 2=pins 13 & 2, 3=pins 15 & 14.  See the section about connecting other hardware.
 
@@ -190,18 +193,54 @@ An add-on GNSS module needs to have a TTL-level serial interface.  Ideally it sh
 UBX-G7020-KT chip are available, labeled VK2828U7 and similar, such as:
     https://www.amazon.com/G28U7FTTL-UBX-G7020-KT-Monitoring-Navigation-DIYmall/dp/B015R62YHI
 These modules are available, cheap, and work well, with much better GNSS reception than the Ublox NEO6 built-into most T-Beams.  The module needs two pins on the T-Beam for serial connections.  There are 3 choices (in the "gnss_pins" setting).  All of them preclude some other functionality - there are no more unused pins left!  The choices are:
-* 1 = on pins VN, 4 - blocks other uses of the auxiliary serial port (such as an ADS-B module)
+* 1 = on pins VN, 4 (VP instead of VN on T-Beam v0.7) - blocks other uses of the auxiliary serial port
 * 2 = on pins 13, 2 - then cannot attach a BMP or OLED to those pins (use 21, 22 instead)
 * 3 = on pins 15, 14 (25 instead of 15 on T-Beam v0.7) - blocks use of buzzer
 Connect the module's ground wire to a ground pin on the T-Beam, VCC wire to a "3.3V" pin, the module's TX wire to the chosen RX pin ("VN", "13" or "15"), the module's RX wire to the chosen TX pin ("4", "2" or "14").  Optionally, but helpfully, connect the module's PPS wire to the "VP" pin - and in the settings select ppswire=1 ("present") - this precludes use of the "alternative" RX pin for the main serial port.  (Note: on the old T-Beam v0.7 the "VN" pin is not usable, and 15 is not available - connect the GNSS using 13,2 or 25,14 with PPS on VP, or use the "VP" pin for input from GNSS, 4 for output, and optionally connect PPS to pin 25.)  See wiring diagrams for these 3 options, e.g., T-beam_wiring_ext_GNSS_VN_4.jpg - in the documentation folder.  (These diagrams are for the T-Beam v1.x.)
 
 Adding an ADS-B receiver module
 
-The data flows into the "auxilliary" serial port of the T-Beam.  The ADS-B traffic appears in output from SoftRF (e.g., to XCsoar) the same way as (and interleaved with) FLARM traffic.  Collision warnings, too, should also be generated for ADS-B traffic, but that has certainly not been tested so far!  Only ES1090 "data frames" 17 and 18 are processed - plain transponders are not shown, and neither are UAT978 transmitters.  Only aircraft within 18 nm horizontally and 2000 m vertically are processed.
+An add-on receiver module can listen to ADS-B signals full time.  The ADS-B traffic appears in output from SoftRF (e.g., to XCsoar) the same way as (and interleaved with) traffic using other protocols such as FLARM, received by the main radio module.  Collision warnings, too, should also be generated for ADS-B traffic, but that has certainly not been tested so far!  Only ES1090 "data frames" 17 and 18 are processed - plain transponders are not shown, and neither are UAT978 transmitters.  Only aircraft within 18 nm horizontally and 2000 m vertically are processed.
 
-The additional code to process the ADS-B messages only added about 20 KB to the binary.  I worked to make the calculations as efficient as possible.  Intermediate numbers that are common to many packets are pre-computed.  Floating point operations are avoided where possible, especially division.  Nevertheless, with this version started compiling to use a 160 MHz CPU clock (with slightly higher power consumption than 80 MHz).  Power consumption of the module itself is about 40 mA at 3.3V, supplied by the T-Beam.  In total this increases the power consumption by about 40%.  It will still run all day on a single 18650 cell.
+If a GNS5892 module is added to a T-Beam, the data flows into the "auxilliary" serial.  To add the GNS5892R module, see the wiring diagram here (on T-Beam v0.7 use "VP" rather than "VN"):
+https://github.com/moshe-braner/SoftRF/blob/master/software/firmware/documentation/GNS5892_wiring.jpg
+Photos of one actual installation:
+https://github.com/moshe-braner/SoftRF/blob/master/software/firmware/documentation/GNS5892_T_Beam_1_.jpg
+https://github.com/moshe-braner/SoftRF/blob/master/software/firmware/documentation/GNS5892_T_Beam_2_.jpg
+When installed, the GNS5892 takes up the auxilliary serial port, making it unavailable for any other use.  The auxilliary serial port will appear as "disabled" in its baud-rate setting, but will actually be active at 921600 baud - keep those wires short.
 
-Mode-S messages only convey altitude, not position.  The aircraft ID is overlaid on the CRC bits but is recovered on the assumption that there are no bit errors.  A very rough estimate of the distance is computed based on the signal strength (RSSI), which is an integer in the range 22-42.  This estimate, taylored for the specific installation, is based on data collected when ADS-B messages (with position, thus a known distance under 6km) are received.  The data counts are stored by 4 distance categories.  For Mode-S, it is considered to be closer than some distance if the RSSI is higher than the highest RSSI for which most of the recorded ADS-B distances are farther.  E.g., if most ADS-B messages with RSSI 32 are from more than 1km away, then Mode-S messages with RSSI 32 or below are assumed to be more than 1km away (and thus do not generate a collision warning).  The sample is highly biased towards farther distances since the covered area is proportional to the distance squared.  But this is not corrected for, since a real-time signal is also similarly biased.  The sampled data is not used until at least 100 ADS-B messages have been received from less than 1km away, which may require multiple flights.  Until then default RSSI thresholds are used.  The data is stored in a file in SPIFFS, to reset it (e.g., after revising the antenna installation) use the "clear all SPIFFS files" button in the web interface.
+An alternative, starting from version MB210, is a module based on the LR2021 radio chip.  The Waveshare Core2021 module is currently available, and similar modules will soon be available from Seeed Studios and from Lilygo.  A warning about the Waveshare Core2021: If you want to just use a wire (suggest 65mm long) connected to the "ANT" pad on the edge of the PCB as a 1090 MHz antenna, you need to know that this pad is not connected to the module!  There is a gap in the PCB trace between it and the module, next to the coaxial jack.  You can try and solder over that gap, but it is difficult.  One way around that is to use the coaxial jack.  With the supplied SMA adapter.  Or, cut the SMA connector and some of the cable off that adapter, carefully strip the outer plastic jacket off 65mm of the cable, then peel back and trim the shield (without cutting against the fragile inner conductor), leaving the bare inner conductor as an antenna.  Or, de-solder the cable from the Bluetooth antenna that also comes with the module, solder a 60-65mm wire to the free end of that cable, and encase the solder junction with a blob of glue.
+
+Such a module communicates with the processor via the SPI bus, which requires more available GPIO pins: the same MISO, MOSI, and CLK as the on-board radio module, plus dedicated CS, IRQ, and BUSY wires (and ideally also a RESET wire).  It is not easy to find enough available GPIO pins on the T-Beam for this.  The choices are selected via the 'rx2_type' setting - the pins are listed here in the order CS, IRQ, BUSY, RESET:
+
+The following choices use a separate SPI bus for the add-on radio, with CLK=25, MISO=13, MOSI=2 - leaving very few GPIO pins for other uses:
+(rx2_type=2) 4, VN, VP, 0 (not possible on T-Beam v0.7)
+    - pins 14,15 remain free for a buzzer
+(rx2_type=3) 14, 15, VP, 0 (not possible on T-Beam v0.7)
+    - pins 4,VN remain free (ext GPS sans PPS - PPS on pin 0 possible if sharing reset)
+(rx2_type=4) 4, 14, VP, 0 (possible on T-Beam v0.7)
+    - on T-Beam v1.x pins 15,VN remain free (ext GPS rx=VN, tx=15, with PPS=0 possible if sharing reset)
+
+The radios share one SPI bus in the following choices (need to solder wires to the on-board module - see this image showing the pinout:
+https://github.com/moshe-braner/SoftRF/blob/master/software/firmware/documentation/T-beam_radio_shared_pins.jpg ):
+(rx2_type=5) 4, VN (VP on T-Beam v0.x), 25, 0
+    - can still use a buzzer on pins 14,15 and external GNSS on 13,2,VP, but not voice nor SD card
+(rx2_type=6) 4, VN (VP on T-Beam v0.x), 25, 13
+    - can still use buzzer *or* ext GNSS on pins 14,15,VP, plus SD card on LORA pins + 0, but not voice
+(rx2_type=7) 2, 15, 14, 13
+    - can have external GNSS or Serial2 on VN,4,VP, SD card on LORA pins, voice/strobe, but no buzzer
+(rx2_type=8) 2, 13, 25, 0
+    - can have external GNSS or Serial2 on VN,4,VP, and buzzer on 14,15, SD card possible if sharing reset
+
+It is assumed that the IRQ will be via the radio's DIO11, which is available on the listed modules.  (On a T-Beam v0.7 pins 15 and VN are not available.)  
+
+The rx2_type setting is expressed as 2 hexadecimal digits.  Besides the codes above, can set any of the top 3 bits to signal additional preferences.  Add "20" to share the reset pin with the on-board radio rather than using the separate pin mentioned above.  (Note: that is pin "23" on the T-Beam's PCB edge.)  Add "40" if the add-on radio module has a TCXO.   The LilyGo LR2021 module has a TCXO.  The Waveshare Core2021 module does not.  And add "80" if you want to use ONLY the add-on radio module, instead of the on-board radio module.  So, for example, to use pins 4, VN, 25, 0 for an added LilyGo module instead of the on-board module, sharing the SPI bus (but not the reset pin) of the on-board radio, set rx2_type to 5+40+80 = C5 (hex).
+
+The module also needs ground, 3.3V power, and an antenna.  The antenna can be a simple wire, about 65 mm long.  Or can install a short coaxial cable from the module to an added jack on the case (e.g., SMA, see the photos) to which one can then connect a short whip antenna, either tuned to 1090 MHz or even one that is designed for a different frequency such as the 868 or 915 MHz ISM band.  The ADS-B signals are transmitted by transponders at high power, about 1000 times stronger than FLARM signals, thus are easy to receive at the intended range even with a poor antenna. (Anything more than 15 nautical miles away - or more than 2000 meters higher - is ignored by the software.)
+
+The additional code to process the ADS-B messages only added about 20 KB to the binary.  I worked to make the calculations as efficient as possible.  Intermediate numbers that are common to many packets are pre-computed.  Floating point operations are avoided where possible, especially division.  Nevertheless, with this version started compiling to use a 160 MHz CPU clock (with slightly higher power consumption than 80 MHz).  Power consumption of the GNS5892 module itself is about 40 mA at 3.3V, supplied by the T-Beam.  In total this increases the power consumption by about 40%.  It will still run all day on a single 18650 cell.  An LR2021 module uses less power, around 10 mA.
+
+The GNS5892 can also, optionally, receive Mode-S messages.  They only convey altitude, not position.  The aircraft ID is overlaid on the CRC bits but is recovered on the assumption that there are no bit errors.  A very rough estimate of the distance is computed based on the signal strength (RSSI), which is an integer in the range 22-42.  This estimate, taylored for the specific installation, is based on data collected when ADS-B messages (with position, thus a known distance under 6km) are received.  The data counts are stored by 4 distance categories.  For Mode-S, it is considered to be closer than some distance if the RSSI is higher than the highest RSSI for which most of the recorded ADS-B distances are farther.  E.g., if most ADS-B messages with RSSI 32 are from more than 1km away, then Mode-S messages with RSSI 32 or below are assumed to be more than 1km away (and thus do not generate a collision warning).  The sample is highly biased towards farther distances since the covered area is proportional to the distance squared.  But this is not corrected for, since a real-time signal is also similarly biased.  The sampled data is not used until at least 100 ADS-B messages have been received from less than 1km away, which may require multiple flights.  Until then default RSSI thresholds are used.  The data is stored in a file in SPIFFS, to reset it (e.g., after revising the antenna installation) use the "clear all SPIFFS files" button in the web interface.
 
 ADS-B traffic (and similarly traffic from an external GDL90 source) can be included in the "air relay" feature of this version of SoftRF.  I.e., if an ADS-B aircraft is received from, SoftRF can optionally re-transmit (but not re-re-transmit) the position of that aircraft, in the "Legacy" radio protocol.  That makes the ADS-B traffic visible to other nearby SoftRF devices that do not have an ADS-B receiver.
 
@@ -211,7 +250,7 @@ Version MB110 on the T-Beam (versions 1.x) added use of a secondary serial port,
 
 To achieve this functionality, the input/output structure of SoftRF had to be significantly revised.  Originally, the code in GNSS.cpp polled all input ports, and pulled GNSS data from wherever it arrived.  Since GNSS data may arrive from external devices, this may clash with data from the internal GNSS module.  Moreover, the data polling was character by character.  It looped within the same source as long as it had data waiting, but if the source paused sending before a sentence is complete then the next source would be polled.  Thus characters arriving from more than one source may get mixed together, garbling NMEA sentences.  "Serial", i.e., UART0, is the main serial port which is also (on the T-Beam) connected to the USB port.  "Serial1", i.e., UART1, is used to communicate with the GNSS module.  "Serial2", i.e., UART2, is the "secondary" or "auxiliary" serial port.  In this version of SoftRF GNSS data is taken *only* from the internal GNSS module.  (And the UAT functionality is commented out (#define EXCLUDE_UATM in in ESP32.h).)  NMEA sentences from external sources are polled in NMEA.cpp.  Characters from each source are collected into separate buffers, and processed when a full NMEA sentence has accumulated.  $PSRF* sentences are interpreted, instead of being forwarded, to allow configuration of SoftRF settings via that route.
 
-Which pins to use for UART2 on a T-Beam is a problem, as there are few remaining pins still available.  It is now mapped to pins 39 ("VN") (rx) and 4 (tx).  (Note that pin 4 also drives the red LED on the T-Beam board.)  And for the alternative RX pin for UART0: 36 ("VP").  The reason an alternative RX pin may be needed is because when USB power is present the normal RX pin is pulled high.  And when serial data is arriving from USB it is in contention for the same RX pin as the non-USB serial input.  If usage of the alt pin is selected, serial input from USB is disabled.  (Can allow both sources (one at a time) by selecting the alt pin and adding a Schottky diode conducting from the "VP" pin to the "RX".)  Note that on the T-Beam v0.7 it may be better to avoid using GPIO pins 36 and 39 for serial input, as there is a small capacitor between GPIO36 and GPIO37, and another between GPIO38 and GPIO39.  This may interfere with serial input, especially at high baud rates.  And serial input to GPIO 36 may interfere (through the capacitor) with the optional hardware mod connecting the GNSS PPS to GPIO37 (mimicking the later models of the T-Beam).  Can re-compile to use GPIO 13 instead of 36.
+Which pins to use for UART2 on a T-Beam is a problem, as there are few remaining pins still available.  It is now mapped to pins 39 ("VN") (rx) and 4 (tx).  (Note that pin 4 also drives the red LED on the T-Beam v1.x board.)  And for the alternative RX pin for UART0: 36 ("VP").  The reason an alternative RX pin may be needed is because when USB power is present the normal RX pin is pulled high.  And when serial data is arriving from USB it is in contention for the same RX pin as the non-USB serial input.  If usage of the alt pin is selected, serial input from USB is disabled.  (Can allow both sources (one at a time) by selecting the alt pin and adding a Schottky diode conducting from the "VP" pin to the "RX".)  Note that on the T-Beam v0.7 it may be better to avoid using GPIO pins 36 and 39 for serial input, as there is a small capacitor between GPIO36 and GPIO37, and another between GPIO38 and GPIO39.  This may interfere with serial input, especially at high baud rates.  And serial input to GPIO 36 may interfere (through the capacitor) with the optional hardware mod connecting the GNSS PPS to GPIO37 (mimicking the later models of the T-Beam).  Can re-compile to use GPIO 13 instead of 36.
 
 This version of SoftRF has option to input GDL90 traffic messages (e.g., from Stratux) and merge them into the traffic table.  Decoding is done in GDL90.cpp, called from NMEA_loop() in NMEA.cpp.  Separated the code adding into the table as "AddTraffic()" from the ParseData() function in TrafficHelper.cpp.  GDL90 traffic is marked as having a different "protocol".  If the same ICAO ID is already in the table under another protocol (e.g., FLARM or ADS-L) then the GDL90 report is ignored.  Duplicates may still happen if the other protocol of the same aircraft is not set up to use the ICAO ID.
 
@@ -230,7 +269,7 @@ Single protocols:
 * OGNTP
     - if flr_adsl=1 receive in flr_adsl dual mode in time slot 0 every 4 seconds
 * FANET
-    - if flr_adsl=1 in time slot 0 rx in flr_adsl dual mode & tx in Latest (ADS-L every 4 sec)
+    - if flr_adsl=1 every 4 sec in time slot 0 rx in flr_adsl dual mode & tx in Latest or ADS-L
 * PAW (Pilot Aware, P3I)
     - if flr_adsl=1 in time slot 0 rx in flr_adsl dual mode & tx in Latest (ADS-L every 4 sec)
 Mixed protocols:
@@ -247,12 +286,14 @@ Mixed protocols:
 Time-slicing dual protocol modes:
 * Latest + FANET
         in slot 0: tx & rx in Latest
-        in slot 1: tx & rx in FANET (rx in Latest every 4 sec)
+        in slot 1: tx & rx in FANET
     - if flr_adsl=1:
         in slot 0 rx in flr_adsl simultaneous dual mode
-            and every 4 seconds tx in ADSL instead of Latest
-        in slot 1: tx & rx in FANET (rx in  flr_adsl dual mode every 4 sec)
-* FANET + Latest - same as Latest + FANET above
+            and every 4 seconds tx in ADSL instead of Latest (or vice versa)
+        in slot 1: tx & rx in FANET
+* FANET + Latest
+    - similar to FANET+, transmits Latest (in Slot 0) but does not receive it
+    - if flr_adsl=1 listen to Latest & ADS-L in one Slot 0 every 4 seconds
 * Latest + PAW
         in slot 0: tx & rx in Latest
         in slot 1: tx & rx in PAW
@@ -260,6 +301,9 @@ Time-slicing dual protocol modes:
         in slot 0 rx in flr_adsl simultaneous dual mode
             and every 4 seconds tx in ADSL instead of Latest
 * PAW + Latest - same as Latest + PAW above
+* Latest or ADS-L + ADS-B
+    - listens to Latest and/or ADS-L in Slot 0, to ADS-B the rest of the time
+    - only transmits in Slot 0, to maximize ADS-B reception time
 * FANET + OGNTP
         in slot 0: tx and rx in OGNTP
         in slot 1: tx & rx in FANET
@@ -294,7 +338,7 @@ Alternating-seconds modes:
           - this last mode offers 2-way communications in 4 protocols at once!
           - but it will receive each FANET & PAW traffic only every 10 seconds or so
             - setting 'expire' to 10+ seconds is recommended
-* PAW + FANET - same as FANET + PAW, but listens to PAW for 3 out of every 8 seconds (rather than 2).
+* PAW + FANET - same as FANET + PAW, but listens to PAW in 3 out of every 8 seconds (rather than 2).
 
 Alarms Log
 
@@ -322,7 +366,7 @@ To see the list of files in SPIFFS, click the "manage files" button in the web i
 
 How to monitor RSSI of received signals
 
-SoftRF stores the current RSSI of each tracked aircraft.  For Legacy, Latest, OGNTP, etc, the RSSI is a negative number such as -54.  For ADS-B it shows the RSSI as given by the GNS5892 module, which is approximately in the range 22 to 40.  The current highest RSSI of all non-ADS-B currently-tracked aircraft is called the "maximum RSSI" - maximum over aircraft, not over time.  If using a SoftRF device to check the transmission strength of another device in various directions, from short range, that aircraft is hopefully giving the "maximum RSSI".  This number can be seen in several places:
+SoftRF stores the current RSSI of each tracked aircraft.  For reception via the on-board or add-on Semtech radio modules, the RSSI is a negative number such as -54.  For ADS-B via the GNS5892 it shows the RSSI as given by the module, which is approximately in the range 22 to 40.  The current highest RSSI of all non-ADS-B currently-tracked aircraft is called the "maximum RSSI" - maximum over aircraft, not over time.  If using a SoftRF device to check the transmission strength of another device in various directions, from short range, that aircraft is hopefully giving the "maximum RSSI".  This number can be seen in several places:
 * On the T-Beam in the second page of the OLED display - must turn ADS-B reception off in the settings.
 * In the T-Beam's status web page.
 * On the T-Echo's EPD display, at the bottom of the Time page.
@@ -609,7 +653,9 @@ Note also that SoftRF will use the same ID for all protocols, i.e., if you choos
 
 Transition to RadioLib
 
-Versions MB200+ use the RadioLib library instead of the Basicmac library to access the radio modules.  This allows use of the LR1110 radio module in the Thinknode M3 and T1000-E.  And this should make it easy to add support for other radio modules in the future, notably the LR2021.
+Versions MB200+ use the RadioLib library instead of the Basicmac library to access the radio modules.  This allows use of the LR1110 radio module in the Thinknode M3 and T1000-E.  And this should make it easy to add support for other radio modules in the future.
+
+Version MB210 added support for the LR2021 radio module.  Also the way RadioLib is used was re-organized, to make as much use as possible of the "physical layer" in RadioLib, instead of calling radio-type-specific functions.  This reduces duplication of sections of code.
 
 FLARM messaging
 

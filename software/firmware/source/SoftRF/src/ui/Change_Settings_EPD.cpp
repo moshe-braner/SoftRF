@@ -32,7 +32,7 @@
 #include "../driver/LED.h"
 #include "../driver/RF.h"
 
-#include <protocol.h>
+#include "../protocol/radio/protocol.h"
 #include "../protocol/radio/Legacy.h"
 
 #include <gfxfont.h>

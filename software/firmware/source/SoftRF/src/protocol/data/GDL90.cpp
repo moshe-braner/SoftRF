@@ -21,7 +21,7 @@
 
 #include <TimeLib.h>
 #include <lib_crc.h>
-#include <protocol.h>
+#include "../radio/protocol.h"
 
 #include "../../system/SoC.h"
 #include "../../system/Time.h"

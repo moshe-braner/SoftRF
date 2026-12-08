@@ -712,7 +712,7 @@ void this_airborne(bool validfix)
           ThisAircraft.airborne = 0;
           save_range_stats();
 #if defined(ESP32)
-          if (settings->rx1090)
+          if (settings->rx2_type == ADSB_RX_GNS5892)
               save_zone_stats();  // do this first as it will append comments to IGC file
 #endif
           stoplogs();             // close the alarm log and flight log after landing

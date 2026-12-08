@@ -9,6 +9,7 @@ DIY, multifunctional, compatible, sub-1 GHz ISM band radio based proximity aware
 
 ### Latest major additions:
 
+* vMB210: supports the Seeed X1 and LR2021, including ADS-B reception
 * vMB208: supports FANET messaging and connected apps
 * vMB204: allows FANET+PAW+FLR+ADSL multiprotocol mode, revised relaying again
 * vMB203: supports FLARM (PFLAM) messaging
@@ -54,7 +55,7 @@ DIY, multifunctional, compatible, sub-1 GHz ISM band radio based proximity aware
 
 ### What is here:
 
-Source code, and compiled binaries for [ESP32 (classic T-Beam - NOT the "Supreme"!)](https://github.com/moshe-braner/SoftRF/tree/master/software/firmware/binaries/ESP32/SoftRF) and [nRF52 (T-Echo, M1, M3 & T1000-E)](https://github.com/moshe-braner/SoftRF/tree/master/software/firmware/binaries/nRF52840/SoftRF/MassStorage) (only).  Note: a new T1000-E requires [downgrading the bootloader](https://raw.githubusercontent.com/moshe-braner/SoftRF/refs/heads/master/software/firmware/documentation/SoftRF_MB_user_guide.txt) before loading SoftRF.
+Source code, and compiled binaries for [ESP32 (classic T-Beam - NOT the "Supreme"!)](https://github.com/moshe-braner/SoftRF/tree/master/software/firmware/binaries/ESP32/SoftRF) and [nRF52 (T-Echo, M1, M3, X1 & T1000-E)](https://github.com/moshe-braner/SoftRF/tree/master/software/firmware/binaries/nRF52840/SoftRF/MassStorage).  Note: a new T1000-E or X1 requires [downgrading the bootloader](https://raw.githubusercontent.com/moshe-braner/SoftRF/refs/heads/master/software/firmware/documentation/SoftRF_MB_user_guide.txt) before loading SoftRF.
 <br>
 <br>
 

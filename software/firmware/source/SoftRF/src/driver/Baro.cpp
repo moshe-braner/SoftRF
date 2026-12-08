@@ -29,10 +29,13 @@
 // #define EXCLUDE_BMP280
 // #define EXCLUDE_BMP180
 #define EXCLUDE_MPL3115A2
+#if defined(ESP32)
+#define EXCLUDE_SPA06
+#endif
 
 barochip_ops_t *baro_chip = NULL;
 
-#if defined(EXCLUDE_BMP180) && defined(EXCLUDE_BMP280) && defined(EXCLUDE_MPL3115A2)
+#if defined(EXCLUDE_BMP180) && defined(EXCLUDE_BMP280) && defined(EXCLUDE_MPL3115A2) && defined(EXCLUDE_SPA06)
 byte  Baro_setup()        {return BARO_MODULE_NONE;}
 bool  Baro_probe()        {return false;}
 void  Baro_loop()         {}
@@ -51,6 +54,9 @@ float Baro_temperature()  {return 0;}
 #if !defined(EXCLUDE_MPL3115A2)
 #include <Adafruit_MPL3115A2.h>
 #endif /* EXCLUDE_MPL3115A2 */
+#if !defined(EXCLUDE_SPA06)
+#include <Adafruit_SPA06_003.h>
+#endif /* EXCLUDE_SPA06 */
 
 #include <TinyGPS++.h>
 
@@ -63,6 +69,9 @@ Adafruit_BMP280 bmp280;
 #if !defined(EXCLUDE_MPL3115A2)
 Adafruit_MPL3115A2 mpl3115a2 = Adafruit_MPL3115A2();
 #endif /* EXCLUDE_MPL3115A2 */
+#if !defined(EXCLUDE_SPA06)
+Adafruit_SPA06_003 spa06 = Adafruit_SPA06_003();
+#endif /* EXCLUDE_SPA06 */
 
 static float Baro_altitude_cache            = 0;
 static float Baro_pressure_cache            = 101325;
@@ -83,13 +92,13 @@ static float altitude_from_pressure()
 // polynomial approximation of altitude as a function of pressure ratio
 // - courtesy of Rick Sheppe
 // - may or may not be faster to compute than the formula using pow()
-    float ratio = Baro_pressure_cache * (1.0 / 101325.0);
-    float sum = ratio * -1.752317e+04;
-    sum = ratio * (sum + 6.801427e+04);
-    sum = ratio * (sum - 1.087470e+05);
-    sum = ratio * (sum + 9.498147e+04);
-    sum = ratio * (sum - 5.669573e+04);
-    return (sum + 1.997137e+04);
+    float ratio = Baro_pressure_cache * (1.0f / 101325.0f);
+    float sum = ratio * -1.752317e+04f;
+    sum = ratio * (sum + 6.801427e+04f);
+    sum = ratio * (sum - 1.087470e+05f);
+    sum = ratio * (sum + 9.498147e+04f);
+    sum = ratio * (sum - 5.669573e+04f);
+    return (sum + 1.997137e+04f);
 #endif
 }
 
@@ -99,7 +108,9 @@ static bool bmp180_probe()
 {
 #if defined(ESP32)
   if (hw_info.model == SOFTRF_MODEL_PRIME_MK2) {
-      if (settings->gnss_pins != EXT_GNSS_13_2) {
+      bool no_pins_13_2_conflict = ESP32_pin_is_reserved(SOC_GPIO_PIN_TBEAM_SDA) == false
+                                && ESP32_pin_is_reserved(SOC_GPIO_PIN_TBEAM_SCL) == false;
+      if (no_pins_13_2_conflict) {
           bmp180.setWire(&Wire);
           if (bmp180.begin())
               return true;
@@ -140,6 +151,11 @@ static void bmp180_setup()
   delay(500);
 }
 
+static void bmp180_fini()
+{
+  /* TBD */
+}
+
 static float bmp180_altitude()
 {
   // return bmp180.readAltitude(sealevelPressure);
@@ -163,6 +179,7 @@ barochip_ops_t bmp180_ops = {
   "BMP180",
   bmp180_probe,
   bmp180_setup,
+  bmp180_fini,
   bmp180_altitude,
   bmp180_pressure,
   bmp180_temperature
@@ -177,22 +194,26 @@ static bool bmp280_probe()
 //      return false;
 #if defined(ESP32)
   if (hw_info.model == SOFTRF_MODEL_PRIME_MK2) {
-    bmp280.setWire(&Wire);
-    bool found = false;
-    if (bmp280.begin(BMP280_ADDRESS,     BMP280_CHIPID))  found = true;
-    else if (bmp280.begin(BMP280_ADDRESS_ALT, BMP280_CHIPID))  found = true;
-    else if (bmp280.begin(BMP280_ADDRESS,     BME280_CHIPID))  found = true;
-    else if (bmp280.begin(BMP280_ADDRESS_ALT, BME280_CHIPID))  found = true;
-    if (found) {
-        //ESP32_pin_unreserve(SOC_GPIO_PIN_TBEAM_SDA);
-        //ESP32_pin_unreserve(SOC_GPIO_PIN_TBEAM_SCL);
-        if (ESP32_pin_reserved(SOC_GPIO_PIN_TBEAM_SDA, false, "BMP"))  // also used by OLED
-            ESP32_pin_reserved(SOC_GPIO_PIN_TBEAM_SDA, true, "BMP");
-        if (ESP32_pin_reserved(SOC_GPIO_PIN_TBEAM_SCL, false, "BMP"))
-            ESP32_pin_reserved(SOC_GPIO_PIN_TBEAM_SCL, true, "BMP");
-        return true;
+    bool no_pins_13_2_conflict = ESP32_pin_is_reserved(SOC_GPIO_PIN_TBEAM_SDA) == false
+                              && ESP32_pin_is_reserved(SOC_GPIO_PIN_TBEAM_SCL) == false;
+    if (no_pins_13_2_conflict) {
+        bmp280.setWire(&Wire);
+        bool found = false;
+        if (bmp280.begin(BMP280_ADDRESS,     BMP280_CHIPID))  found = true;
+        else if (bmp280.begin(BMP280_ADDRESS_ALT, BMP280_CHIPID))  found = true;
+        else if (bmp280.begin(BMP280_ADDRESS,     BME280_CHIPID))  found = true;
+        else if (bmp280.begin(BMP280_ADDRESS_ALT, BME280_CHIPID))  found = true;
+        if (found) {
+            //ESP32_pin_unreserve(SOC_GPIO_PIN_TBEAM_SDA);
+            //ESP32_pin_unreserve(SOC_GPIO_PIN_TBEAM_SCL);
+            if (ESP32_pin_reserved(SOC_GPIO_PIN_TBEAM_SDA, false, "BMP"))  // also used by OLED
+                ESP32_pin_reserved(SOC_GPIO_PIN_TBEAM_SDA, true, "BMP");
+            if (ESP32_pin_reserved(SOC_GPIO_PIN_TBEAM_SCL, false, "BMP"))
+                ESP32_pin_reserved(SOC_GPIO_PIN_TBEAM_SCL, true, "BMP");
+            return true;
+        }
+        Serial.println(F("BMP280 not found on pins 2,13..."));
     }
-    Serial.println(F("BMP280 not found on pins 2,13..."));
     Serial.println(F("probing BMP280 on pins 21,22..."));
     bmp280.setWire(&Wire1);
     if (bmp280.begin(BMP280_ADDRESS,     BMP280_CHIPID))  return true;
@@ -235,6 +256,11 @@ static void bmp280_setup()
     delay(500);
 }
 
+static void bmp280_fini()
+{
+    //bmp280.reset();
+}
+
 static float bmp280_altitude()
 {
     // return bmp280.readAltitude(sealevelPressure);
@@ -258,6 +284,7 @@ barochip_ops_t bmp280_ops = {
   "BMP280",
   bmp280_probe,
   bmp280_setup,
+  bmp280_fini,
   bmp280_altitude,
   bmp280_pressure,
   bmp280_temperature
@@ -298,6 +325,11 @@ static void mpl3115a2_setup()
   delay(250);
 }
 
+static void mpl3115a2_fini()
+{
+  /* TBD */
+}
+
 static float mpl3115a2_pressure()
 {
   //return mpl3115a2.getPressure();
@@ -322,11 +354,84 @@ barochip_ops_t mpl3115a2_ops = {
   "MPL3115A2",
   mpl3115a2_probe,
   mpl3115a2_setup,
+  mpl3115a2_fini,
   mpl3115a2_altitude,
   mpl3115a2_pressure,
   mpl3115a2_temperature
 };
 #endif /* EXCLUDE_MPL3115A2 */
+
+#if !defined(EXCLUDE_SPA06)
+static bool spa06_probe()
+{
+  return spa06.begin(SPA06_003_DEFAULT_ADDR) || spa06.begin(SPA06_ADDRESS_ALT);
+}
+
+static float spa06_altitude( /* float sealevelPressure */ )
+{
+  // Equation taken from BMP180 datasheet (page 16):
+  //  http://www.adafruit.com/datasheets/BST-BMP180-DS000-09.pdf
+
+  // Note that using the equation from wikipedia can give bad results
+  // at high altitude. See this thread for more information:
+  //  http://forums.adafruit.com/viewtopic.php?f=22&t=58064
+
+  //float atmospheric = spa06.readPressure();
+  //return 44330.0 * (1.0 - pow(atmospheric / sealevelPressure, 0.1903));
+
+  Baro_pressure_cache = spa06.readPressure();
+  return altitude_from_pressure();
+}
+
+static void spa06_setup()
+{
+    Serial.print(F("Temperature = "));
+    Serial.print(spa06.readTemperature());
+    Serial.println(F(" *C"));
+
+    Baro_pressure_cache = (float) spa06.readPressure();
+    delay(1000);
+    Baro_pressure_cache = (float) spa06.readPressure();
+    Serial.print(F("Pressure = "));
+    Serial.print(Baro_pressure_cache);
+    Serial.println(F(" Pa"));
+
+    Serial.print(F("Approx altitude = "));
+    Serial.print(spa06_altitude( /* 1013.25 */ ));    // this should be adjusted to your local pressure
+    Serial.print(altitude_from_pressure());
+    Serial.println(F(" m"));
+
+    Serial.println();
+    delay(500);
+}
+
+static void spa06_fini()
+{
+  /* TBD */
+}
+
+static float spa06_pressure()
+{
+    return spa06.readPressure() * 100;
+}
+
+static float spa06_temperature()
+{
+    return spa06.readTemperature();
+}
+
+barochip_ops_t spa06_ops = {
+  BARO_MODULE_SPA06,
+  "SPA06",
+  spa06_probe,
+  spa06_setup,
+  spa06_fini,
+  spa06_altitude,
+  spa06_pressure,
+  spa06_temperature
+};
+#endif /* EXCLUDE_SPA06 */
+
 
 bool Baro_probe()
 {
@@ -345,6 +450,11 @@ bool Baro_probe()
   baro_chip = &mpl3115a2_ops;
   if (baro_chip->probe())  return true;
 #endif /* EXCLUDE_MPL3115A2 */
+
+#if !defined(EXCLUDE_SPA06)
+  baro_chip = &spa06_ops;
+  if (baro_chip->probe())  return true;
+#endif /* EXCLUDE_SPA06 */
 
   baro_chip = NULL;
   return false;
@@ -368,7 +478,7 @@ Serial.println("baro setting up");
     baro_chip->setup();
 
     Baro_altitude_cache    = baro_chip->altitude();    // also fills in Baro_pressure_cache
-    Baro_pressure_cache    = baro_chip->pressure();
+    //Baro_pressure_cache    = baro_chip->pressure();
     Baro_temperature_cache = baro_chip->temperature();
     BaroPresTempTimeMarker = millis();
 
@@ -446,6 +556,11 @@ void Baro_loop()
     Baro_temperature_cache = baro_chip->temperature();
     BaroPresTempTimeMarker = millis();
   }
+}
+
+void Baro_fini()
+{
+  if (baro_chip && baro_chip->fini)  baro_chip->fini();
 }
 
 float Baro_altitude()

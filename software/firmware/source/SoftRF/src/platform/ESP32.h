@@ -466,7 +466,7 @@ struct rst_info {
 //#define EXCLUDE_MAVLINK          //  -    kb
 #define EXCLUDE_UATM             //  -    kb
 #define EXCLUDE_UAT978           //  -    kb
-//#define EXCLUDE_D1090            //  -    kb
+#define EXCLUDE_D1090            //  -    kb
 #else
 //#if defined(CONFIG_IDF_TARGET_ESP32S2) || defined(CONFIG_IDF_TARGET_ESP32S3)
 #define EXCLUDE_NRF905
@@ -483,11 +483,12 @@ struct rst_info {
 #define SOC_GPIO_PIN_T8_S2_CONS_RX      46
 #define SOC_GPIO_PIN_T8_S2_CONS_TX      45
 
-/* Experimental */
-//#define ENABLE_D1090_INPUT
 #endif /* USE_USB_HOST */
 #endif /* CONFIG_IDF_TARGET_ESP32S2 */
 
+/* Experimental */
+#define ENABLE_D1090_INPUT
+#define ADD_ON_RADIO
 #define USE_SD_CARD
 
 #define POWER_SAVING_WIFI_TIMEOUT 600000UL /* 10 minutes */
@@ -507,7 +508,9 @@ struct rst_info {
 /* these functions should be reached via SoC_Ops instead, */
 /* as done in astir13 fork */
 bool ESP32_pin_reserved(uint8_t pin, bool shared, const char *label);
+bool ESP32_pin_is_reserved(uint8_t pin);
 void ESP32_pin_unreserve(uint8_t pin);
+void ESP32_reserve_pins();
 bool ESP32_onExternalPower();
 bool ESP32_onBatteryPower();
 int  ESP32_VbusVoltage();
@@ -517,6 +520,7 @@ void blue_LED_off();
 void blue_LED_1hz();
 void blue_LED_4hz();
 
+extern uint8_t ESP_gnss_pps_pin;
 extern bool SPIFFS_is_mounted;
 
 // for experiment
