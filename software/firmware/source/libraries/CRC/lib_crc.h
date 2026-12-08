@@ -66,5 +66,6 @@ uint16_t  update_crc_gdl90(  uint16_t crc, char c                 );
 
 void      update_crc8( uint8_t *crc, uint8_t m );
 
-uint32_t  check_adsl_crc(const uint8_t *data, uint8_t size);
+// Added by Moshe Braner:
+// table-driven method used for ADS-L, ADS-B and Mode-S
 uint32_t  calc_adsl_crc(const uint8_t *data, uint8_t size);
