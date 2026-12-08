@@ -675,7 +675,8 @@ class SX127x: public PhysicalLayer {
       \param addr Node address to transmit the packet to. Only used in FSK mode.
       \returns \ref status_codes
     */
-    int16_t transmit(const uint8_t* data, size_t len, uint8_t addr = 0) override;
+    // MB: added timeout param
+    int16_t transmit(const uint8_t* data, size_t len, uint8_t addr = 0, RadioLibTime_t timeout = 0) override;
 
     /*!
       \brief Binary receive method. Will attempt to receive arbitrary binary data up to 255 bytes long using LoRa or up to 63 bytes using FSK modem.

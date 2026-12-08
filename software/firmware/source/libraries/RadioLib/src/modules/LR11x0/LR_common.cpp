@@ -85,14 +85,16 @@ RadioLibTime_t LRxxxx::calculateRxTimeout(RadioLibTime_t timeoutUs) {
 }
 
 int16_t LRxxxx::reset() {
+
+
   // run the reset sequence
   this->mod->hal->pinMode(this->mod->getRst(), this->mod->hal->GpioModeOutput);
   this->mod->hal->digitalWrite(this->mod->getRst(), this->mod->hal->GpioLevelLow);
-  this->mod->hal->delay(10);
+  this->mod->hal->delay(2);  // MB: was 10
   this->mod->hal->digitalWrite(this->mod->getRst(), this->mod->hal->GpioLevelHigh);
 
   // the typical transition duration should be 273 ms
-  this->mod->hal->delay(300);
+  this->mod->hal->delay(5);   // MB: was 300
 
   // reset current frequency - this will force the next frequency configuration to redo calibration
   this->freqHz = 0;
@@ -100,12 +102,16 @@ int16_t LRxxxx::reset() {
   // wait for BUSY to go low
   RadioLibTime_t start = this->mod->hal->millis();
   while(this->mod->hal->digitalRead(this->mod->getGpio())) {
-    this->mod->hal->yield();
-    if(this->mod->hal->millis() - start >= 3000) {
+    //this->mod->hal->yield();
+    delay(5);
+    if(this->mod->hal->millis() - start >= 1000) {   // MB: was 3000
       RADIOLIB_DEBUG_BASIC_PRINTLN("BUSY pin timeout after reset!");
       return(RADIOLIB_ERR_SPI_CMD_TIMEOUT);
     }
   }
+
+// MB: added:
+RADIOLIB_DEBUG_BASIC_PRINTLN("LRxxxx reset() duration: %d ms", 5 + this->mod->hal->millis() - start);
 
   return(RADIOLIB_ERR_NONE);
 }

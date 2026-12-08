@@ -49,8 +49,10 @@ int16_t LR11x0::begin(uint32_t bw, uint8_t sf, uint8_t cr, uint8_t syncWord, uin
   state = invertIQ(false);
   RADIOLIB_ASSERT(state);
 
-  state = setRegulatorLDO();
-  RADIOLIB_ASSERT(state);
+  if (this->warmStart != RADIOLIB_BEGIN_HOT) {  // MB: skip this when doing a "hot" start
+    state = setRegulatorLDO();
+    RADIOLIB_ASSERT(state);
+  }
 
   return(RADIOLIB_ERR_NONE);
 }
@@ -70,28 +72,37 @@ int16_t LR11x0::beginGFSK(uint32_t br, uint32_t freqDev, uint32_t rxBw, uint16_t
   state = setRxBandwidth(rxBw);
   RADIOLIB_ASSERT(state);
 
-  state = setPreambleLength(preambleLength);
-  RADIOLIB_ASSERT(state);
+  if (this->warmStart != RADIOLIB_BEGIN_HOT) {  // MB: skip these when doing a "hot" start:
 
-  // set publicly accessible settings that are not a part of begin method
-  uint8_t sync[] = { 0x12, 0xAD };
-  state = setSyncWord(sync, 2);
-  RADIOLIB_ASSERT(state);
+    // MB: this will clobber the preambleDetLength, can do this later from outside if "hot":
+    state = setPreambleLength(preambleLength);
+    RADIOLIB_ASSERT(state);
+
+    // set publicly accessible settings that are not a part of begin method
+    uint8_t sync[] = { 0x12, 0xAD };
+    state = setSyncWord(sync, 2);
+    RADIOLIB_ASSERT(state);
+
+  }
 
   state = setDataShaping(RADIOLIB_SHAPING_NONE);
   RADIOLIB_ASSERT(state);
 
-  state = setEncoding(RADIOLIB_ENCODING_NRZ);
-  RADIOLIB_ASSERT(state);
+  if (this->warmStart != RADIOLIB_BEGIN_HOT) {  // MB: skip this when doing a "hot" start
 
-  state = variablePacketLengthMode(RADIOLIB_LR11X0_MAX_PACKET_LENGTH);
-  RADIOLIB_ASSERT(state);
+    state = setEncoding(RADIOLIB_ENCODING_NRZ);
+    RADIOLIB_ASSERT(state);
 
-  state = setCRC(2);
-  RADIOLIB_ASSERT(state);
+    state = variablePacketLengthMode(RADIOLIB_LR11X0_MAX_PACKET_LENGTH);
+    RADIOLIB_ASSERT(state);
 
-  state = setRegulatorLDO();
-  RADIOLIB_ASSERT(state);
+    state = setCRC(2);
+    RADIOLIB_ASSERT(state);
+
+    state = setRegulatorLDO();
+    RADIOLIB_ASSERT(state);
+
+  }
 
   return(RADIOLIB_ERR_NONE);
 }
@@ -146,7 +157,7 @@ int16_t LR11x0::beginGNSS(uint8_t constellations) {
   return(RADIOLIB_ERR_NONE);
 }
 
-int16_t LR11x0::transmit(const uint8_t* data, size_t len, uint8_t addr) {
+int16_t LR11x0::transmit(const uint8_t* data, size_t len, uint8_t addr, RadioLibTime_t timeout) {
    // set mode to standby
   int16_t state = standby();
   RADIOLIB_ASSERT(state);
@@ -171,19 +182,23 @@ int16_t LR11x0::transmit(const uint8_t* data, size_t len, uint8_t addr) {
   uint8_t modem = RADIOLIB_LR11X0_PACKET_TYPE_NONE;
   state = getPacketType(&modem);
   RADIOLIB_ASSERT(state);
-  RadioLibTime_t timeout = getTimeOnAir(len);
-  if(modem == RADIOLIB_LR11X0_PACKET_TYPE_LORA) {
-    // calculate timeout (150% of expected time-on-air)
-    timeout = (timeout * 3) / 2;
+  if (timeout == 0) {
+    timeout = getTimeOnAir(len);
+    if(modem == RADIOLIB_LR11X0_PACKET_TYPE_LORA) {
+      // calculate timeout (150% of expected time-on-air)
+      timeout = (timeout * 3) / 2;
 
-  } else if((modem == RADIOLIB_LR11X0_PACKET_TYPE_GFSK) || (modem == RADIOLIB_LR11X0_PACKET_TYPE_LR_FHSS)) {
-    // calculate timeout (500% of expected time-on-air)
-    timeout = timeout * 5;
+    } else if((modem == RADIOLIB_LR11X0_PACKET_TYPE_GFSK) || (modem == RADIOLIB_LR11X0_PACKET_TYPE_LR_FHSS)) {
+      // calculate timeout (500% of expected time-on-air)
+      timeout = timeout * 5;
 
+    } else {
+      return(RADIOLIB_ERR_UNKNOWN);
+    }
   } else {
-    return(RADIOLIB_ERR_UNKNOWN);
+    // MB: if given the timeout, skip the computation - but convert ms to us
+    timeout <<= 10;
   }
-
   RADIOLIB_DEBUG_BASIC_PRINTLN("Timeout in %lu us", timeout);
 
   // start transmission
@@ -1701,48 +1716,60 @@ int16_t LR11x0::workaroundGFSK() {
 }
 
 int16_t LR11x0::modSetup(uint8_t modem) {
-  int16_t state = this->mod->init();
-  RADIOLIB_ASSERT(state);
-  this->mod->hal->pinMode(this->mod->getIrq(), this->mod->hal->GpioModeInput);
-  this->mod->hal->pinMode(this->mod->getGpio(), this->mod->hal->GpioModeInput);
-  this->mod->spiConfig.cmds[RADIOLIB_MODULE_SPI_COMMAND_READ] = RADIOLIB_LR11X0_CMD_READ_REG_MEM;
-  this->mod->spiConfig.cmds[RADIOLIB_MODULE_SPI_COMMAND_WRITE] = RADIOLIB_LR11X0_CMD_WRITE_REG_MEM;
-  this->mod->spiConfig.cmds[RADIOLIB_MODULE_SPI_COMMAND_NOP] = RADIOLIB_LR11X0_CMD_NOP;
-  this->mod->spiConfig.cmds[RADIOLIB_MODULE_SPI_COMMAND_STATUS] = RADIOLIB_LR11X0_CMD_GET_STATUS;
-  this->mod->spiConfig.widths[RADIOLIB_MODULE_SPI_WIDTH_ADDR] = Module::BITS_32;
-  this->mod->spiConfig.widths[RADIOLIB_MODULE_SPI_WIDTH_STATUS] = Module::BITS_8;
-  this->gnss = false;
+  int16_t state;
 
-  // try to find the LR11x0 chip - this will also reset the module at least once
+  // MB: added warmStart
   bool unsupportedFw = false;
-  if(!LR11x0::findChip(this->chipType)) {
-    // 0x00 and 0xFF typically mean a failed SPI bus,
-    // any other device value is considered unsupported firmware
-    if((this->versionDevice == 0x00) || (this->versionDevice == 0xFF)) {
-      RADIOLIB_DEBUG_BASIC_PRINTLN("No LR11x0 found!");
-      state = this->mod->term();
-      RADIOLIB_ASSERT(state);
-      return(RADIOLIB_ERR_CHIP_NOT_FOUND);
+  if (this->warmStart != RADIOLIB_BEGIN_HOT) {
+
+    state = this->mod->init();
+    RADIOLIB_ASSERT(state);
+    this->mod->hal->pinMode(this->mod->getIrq(), this->mod->hal->GpioModeInput);
+    this->mod->hal->pinMode(this->mod->getGpio(), this->mod->hal->GpioModeInput);
+    this->mod->spiConfig.cmds[RADIOLIB_MODULE_SPI_COMMAND_READ] = RADIOLIB_LR11X0_CMD_READ_REG_MEM;
+    this->mod->spiConfig.cmds[RADIOLIB_MODULE_SPI_COMMAND_WRITE] = RADIOLIB_LR11X0_CMD_WRITE_REG_MEM;
+    this->mod->spiConfig.cmds[RADIOLIB_MODULE_SPI_COMMAND_NOP] = RADIOLIB_LR11X0_CMD_NOP;
+    this->mod->spiConfig.cmds[RADIOLIB_MODULE_SPI_COMMAND_STATUS] = RADIOLIB_LR11X0_CMD_GET_STATUS;
+    this->mod->spiConfig.widths[RADIOLIB_MODULE_SPI_WIDTH_ADDR] = Module::BITS_32;
+    this->mod->spiConfig.widths[RADIOLIB_MODULE_SPI_WIDTH_STATUS] = Module::BITS_8;
+    this->gnss = false;
+
+    if (this->warmStart == RADIOLIB_BEGIN_COLD) {
+      // try to find the LR11x0 chip - this will also reset the module at least once
+      if(!LR11x0::findChip(this->chipType)) {
+        // 0x00 and 0xFF typically mean a failed SPI bus,
+        // any other device value is considered unsupported firmware
+        if((this->versionDevice == 0x00) || (this->versionDevice == 0xFF)) {
+          RADIOLIB_DEBUG_BASIC_PRINTLN("No LR11x0 found!");
+          state = this->mod->term();
+          RADIOLIB_ASSERT(state);
+          return(RADIOLIB_ERR_CHIP_NOT_FOUND);
+        }
+        RADIOLIB_DEBUG_BASIC_PRINTLN("Unsupported LR11x0 firmware detected, only firmware update is possible!");
+        unsupportedFw = true;
+      }
+      RADIOLIB_DEBUG_BASIC_PRINTLN("M\tLR11x0");
     }
-    RADIOLIB_DEBUG_BASIC_PRINTLN("Unsupported LR11x0 firmware detected, only firmware update is possible!");
-    unsupportedFw = true;
   }
-  RADIOLIB_DEBUG_BASIC_PRINTLN("M\tLR11x0");
 
   // set mode to standby
   // force the device to use RC oscillator, as XOSC may not be ready yet
   state = standby(RADIOLIB_LR11X0_STANDBY_RC);
   RADIOLIB_ASSERT(state);
 
-  // set TCXO control, if requested
-  if(this->tcxoVoltage != RadioLibTCXOVoltage_t::VoltageNone) {
-    state = setTCXO(this->tcxoVoltage);
-    RADIOLIB_ASSERT(state);
+  if (this->warmStart != RADIOLIB_BEGIN_HOT) {
+    // set TCXO control, if requested
+    if(this->tcxoVoltage != RadioLibTCXOVoltage_t::VoltageNone) {
+      state = setTCXO(this->tcxoVoltage);
+      RADIOLIB_ASSERT(state);
+    }
   }
 
-  // with unsupported firmware, stop here and leave the device ready for firmware update
-  if(unsupportedFw) {
-    return(RADIOLIB_ERR_UNSUPPORTED_FIRMWARE);
+  if (this->warmStart == RADIOLIB_BEGIN_COLD) {
+    // with unsupported firmware, stop here and leave the device ready for firmware update
+    if(unsupportedFw) {
+      return(RADIOLIB_ERR_UNSUPPORTED_FIRMWARE);
+    }
   }
 
   // configure settings not accessible by API
@@ -1820,6 +1847,12 @@ int16_t LR11x0::config(uint8_t modem) {
   state = this->clearIrqState(RADIOLIB_LR11X0_IRQ_ALL);
   state |= this->setDioIrqParams(RADIOLIB_LR11X0_IRQ_NONE);
   RADIOLIB_ASSERT(state);
+
+  // MB: skip calibration on "hot" restarts
+  if (this->warmStart == RADIOLIB_BEGIN_HOT) {
+      state = this->setPacketType(modem);
+      return state;
+  }
 
   // calibrate all blocks
   state = this->calibrate(RADIOLIB_LR11X0_CALIBRATE_ALL);

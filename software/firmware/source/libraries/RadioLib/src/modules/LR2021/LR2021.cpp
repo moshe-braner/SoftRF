@@ -75,24 +75,35 @@ int16_t LR2021::beginGFSK(const ConfigFSK_t& cfg) {
   state = setOutputPower(cfg.power);
   RADIOLIB_ASSERT(state);
 
-  state = setPreambleLength(cfg.preambleLength);
-  RADIOLIB_ASSERT(state);
+  if (this->warmStart != RADIOLIB_BEGIN_HOT) {  // MB: skip this when doing a "hot" start
 
-  // set publicly accessible settings that are not a part of begin method
-  uint8_t sync[] = { 0x12, 0xAD };
-  state = setSyncWord(sync, 2);
-  RADIOLIB_ASSERT(state);
+    // MB: this will clobber the preambleDetLength, can do this later from outside if "hot":
+    state = setPreambleLength(cfg.preambleLength);
+    RADIOLIB_ASSERT(state);
+
+    // set publicly accessible settings that are not a part of begin method
+    uint8_t sync[] = { 0x12, 0xAD };
+    state = setSyncWord(sync, 2);
+    RADIOLIB_ASSERT(state);
+
+  }
 
   state = setDataShaping(RADIOLIB_SHAPING_NONE);
   RADIOLIB_ASSERT(state);
 
-  state = setEncoding(RADIOLIB_ENCODING_NRZ);
-  RADIOLIB_ASSERT(state);
+  if (this->warmStart != RADIOLIB_BEGIN_HOT) {  // MB: skip this when doing a "hot" start
 
-  state = variablePacketLengthMode(RADIOLIB_LR2021_MAX_PACKET_LENGTH);
-  RADIOLIB_ASSERT(state);
+    state = setEncoding(RADIOLIB_ENCODING_NRZ);
+    RADIOLIB_ASSERT(state);
 
-  state = setCRC(2);
+    state = variablePacketLengthMode(RADIOLIB_LR2021_MAX_PACKET_LENGTH);
+    RADIOLIB_ASSERT(state);
+
+    state = setCRC(2);
+    RADIOLIB_ASSERT(state);
+
+  }
+
   return(state);
 }
 
@@ -116,21 +127,31 @@ int16_t LR2021::beginOOK(const ConfigOOK_t& cfg) {
   state = setPreambleLength(cfg.preambleLength);
   RADIOLIB_ASSERT(state);
 
-  // set publicly accessible settings that are not a part of begin method
-  uint8_t sync[] = { 0x12, 0xAD };
-  state = setSyncWord(sync, 2);
-  RADIOLIB_ASSERT(state);
+  if (this->warmStart != RADIOLIB_BEGIN_HOT) {  // MB: skip this when doing a "hot" start
+
+    // set publicly accessible settings that are not a part of begin method
+    uint8_t sync[] = { 0x12, 0xAD };
+    state = setSyncWord(sync, 2);
+    RADIOLIB_ASSERT(state);
+
+  }
 
   state = setDataShaping(RADIOLIB_SHAPING_NONE);
   RADIOLIB_ASSERT(state);
 
-  state = setEncoding(RADIOLIB_ENCODING_NRZ);
-  RADIOLIB_ASSERT(state);
+  if (this->warmStart != RADIOLIB_BEGIN_HOT) {  // MB: skip this when doing a "hot" start
 
-  state = variablePacketLengthMode(RADIOLIB_LR2021_MAX_PACKET_LENGTH);
-  RADIOLIB_ASSERT(state);
+    state = setEncoding(RADIOLIB_ENCODING_NRZ);
+    RADIOLIB_ASSERT(state);
 
-  state = setCRC(2);
+    state = variablePacketLengthMode(RADIOLIB_LR2021_MAX_PACKET_LENGTH);
+    RADIOLIB_ASSERT(state);
+
+    state = setCRC(2);
+    RADIOLIB_ASSERT(state);
+
+  }
+
   return(state);
 }
 
@@ -193,7 +214,7 @@ int16_t LR2021::beginFLRC(const ConfigFLRC_t& cfg) {
   return(state);
 }
 
-int16_t LR2021::transmit(const uint8_t* data, size_t len, uint8_t addr) {
+int16_t LR2021::transmit(const uint8_t* data, size_t len, uint8_t addr, RadioLibTime_t timeout) {
    // set mode to standby
   int16_t state = standby();
   RADIOLIB_ASSERT(state);
@@ -218,22 +239,27 @@ int16_t LR2021::transmit(const uint8_t* data, size_t len, uint8_t addr) {
   uint8_t modem = RADIOLIB_LR2021_PACKET_TYPE_NONE;
   state = getPacketType(&modem);
   RADIOLIB_ASSERT(state);
-  RadioLibTime_t timeout = getTimeOnAir(len);
-  if(modem == RADIOLIB_LR2021_PACKET_TYPE_LORA) {
-    // calculate timeout (150% of expected time-on-air)
-    timeout = (timeout * 3) / 2;
+  if (timeout == 0) {
+    timeout = getTimeOnAir(len);
+    if(modem == RADIOLIB_LR2021_PACKET_TYPE_LORA) {
+      // calculate timeout (150% of expected time-on-air)
+      timeout = (timeout * 3) / 2;
 
-  } else if((modem == RADIOLIB_LR2021_PACKET_TYPE_GFSK) || 
-            (modem == RADIOLIB_LR2021_PACKET_TYPE_LR_FHSS) ||
-            (modem == RADIOLIB_LR2021_PACKET_TYPE_FLRC) ||
-            (modem == RADIOLIB_LR2021_PACKET_TYPE_OOK)) {
-    // calculate timeout (500% of expected time-on-air)
-    timeout = timeout * 5;
+    } else if((modem == RADIOLIB_LR2021_PACKET_TYPE_GFSK) || 
+              (modem == RADIOLIB_LR2021_PACKET_TYPE_LR_FHSS) ||
+              (modem == RADIOLIB_LR2021_PACKET_TYPE_FLRC) ||
+              (modem == RADIOLIB_LR2021_PACKET_TYPE_OOK)) {
+      // calculate timeout (500% of expected time-on-air)
+      timeout = timeout * 5;
+
+    } else {
+      return(RADIOLIB_ERR_WRONG_MODEM);
+    }
 
   } else {
-    return(RADIOLIB_ERR_WRONG_MODEM);
+    // MB: if given the timeout, skip the computation - but convert ms to us
+    timeout <<= 10;
   }
-
   RADIOLIB_DEBUG_BASIC_PRINTLN("Timeout in %lu us", timeout);
 
   // start transmission
@@ -668,35 +694,46 @@ Module* LR2021::getMod() {
 }
 
 int16_t LR2021::modSetup(uint32_t freq, uint8_t modem) {
-  int16_t state = this->mod->init();
-  RADIOLIB_ASSERT(state);
-  this->mod->hal->pinMode(this->mod->getIrq(), this->mod->hal->GpioModeInput);
-  this->mod->hal->pinMode(this->mod->getGpio(), this->mod->hal->GpioModeInput);
-  this->mod->spiConfig.cmds[RADIOLIB_MODULE_SPI_COMMAND_READ] = RADIOLIB_LR2021_CMD_READ_REG_MEM_32;
-  this->mod->spiConfig.cmds[RADIOLIB_MODULE_SPI_COMMAND_WRITE] = RADIOLIB_LR2021_CMD_WRITE_REG_MEM_32;
-  this->mod->spiConfig.cmds[RADIOLIB_MODULE_SPI_COMMAND_NOP] = RADIOLIB_LR2021_CMD_NOP;
-  this->mod->spiConfig.cmds[RADIOLIB_MODULE_SPI_COMMAND_STATUS] = RADIOLIB_LR2021_CMD_GET_STATUS;
-  this->mod->spiConfig.widths[RADIOLIB_MODULE_SPI_WIDTH_ADDR] = Module::BITS_24;
-  this->mod->spiConfig.widths[RADIOLIB_MODULE_SPI_WIDTH_STATUS] = Module::BITS_16;
+  int16_t state;
 
-  // try to find the chip - this will also reset the module at least once
-  if(!this->findChip()) {
-    RADIOLIB_DEBUG_BASIC_PRINTLN("No %s found!", this->chipName());
-    state = this->mod->term();
+  // MB: added warmStart
+  if (this->warmStart != RADIOLIB_BEGIN_HOT) {
+
+    state = this->mod->init();
     RADIOLIB_ASSERT(state);
-    return(RADIOLIB_ERR_CHIP_NOT_FOUND);
+    this->mod->hal->pinMode(this->mod->getIrq(), this->mod->hal->GpioModeInput);
+    this->mod->hal->pinMode(this->mod->getGpio(), this->mod->hal->GpioModeInput);
+    this->mod->spiConfig.cmds[RADIOLIB_MODULE_SPI_COMMAND_READ] = RADIOLIB_LR2021_CMD_READ_REG_MEM_32;
+    this->mod->spiConfig.cmds[RADIOLIB_MODULE_SPI_COMMAND_WRITE] = RADIOLIB_LR2021_CMD_WRITE_REG_MEM_32;
+    this->mod->spiConfig.cmds[RADIOLIB_MODULE_SPI_COMMAND_NOP] = RADIOLIB_LR2021_CMD_NOP;
+    this->mod->spiConfig.cmds[RADIOLIB_MODULE_SPI_COMMAND_STATUS] = RADIOLIB_LR2021_CMD_GET_STATUS;
+    this->mod->spiConfig.widths[RADIOLIB_MODULE_SPI_WIDTH_ADDR] = Module::BITS_24;
+    this->mod->spiConfig.widths[RADIOLIB_MODULE_SPI_WIDTH_STATUS] = Module::BITS_16;
+
+    if (this->warmStart == RADIOLIB_BEGIN_COLD) {
+      // try to find the chip - this will also reset the module at least once
+      if(!this->findChip()) {
+        RADIOLIB_DEBUG_BASIC_PRINTLN("No %s found!", this->chipName());
+        state = this->mod->term();
+        RADIOLIB_ASSERT(state);
+        return(RADIOLIB_ERR_CHIP_NOT_FOUND);
+      }
+      RADIOLIB_DEBUG_BASIC_PRINTLN("M\t%s", this->chipName());
+    }
+
   }
-  RADIOLIB_DEBUG_BASIC_PRINTLN("M\t%s", this->chipName());
 
   // set mode to standby
   // force the device to use RC oscillator, as XOSC may not be ready yet
   state = standby(RADIOLIB_LR2021_STANDBY_RC);
   RADIOLIB_ASSERT(state);
 
-  // set TCXO control, if requested
-  if(this->tcxoVoltage != RadioLibTCXOVoltage_t::VoltageNone) {
-    state = setTCXO(this->tcxoVoltage);
-    RADIOLIB_ASSERT(state);
+  if (this->warmStart != RADIOLIB_BEGIN_HOT) {
+    // set TCXO control, if requested
+    if(this->tcxoVoltage != RadioLibTCXOVoltage_t::VoltageNone) {
+      state = setTCXO(this->tcxoVoltage);
+      RADIOLIB_ASSERT(state);
+    }
   }
 
   // configure settings not accessible by API
@@ -771,6 +808,12 @@ int16_t LR2021::config(uint8_t modem) {
   // clear IRQ
   state = this->clearIrqState(RADIOLIB_LR2021_IRQ_ALL);
   RADIOLIB_ASSERT(state);
+
+  // MB: skip DIO setup and calibration on "hot" restarts
+  if (this->warmStart == RADIOLIB_BEGIN_HOT) {
+      state = this->setPacketType(modem);
+      return state;
+  }
 
   // validate DIO pin number
   if((this->irqDioNum < 5) || (this->irqDioNum > 11)) {

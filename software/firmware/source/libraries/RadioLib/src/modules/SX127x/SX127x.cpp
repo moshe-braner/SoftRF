@@ -9,11 +9,18 @@ SX127x::SX127x(Module* mod) : PhysicalLayer() {
 }
 
 int16_t SX127x::begin(const uint8_t* chipVersions, uint8_t numVersions, uint8_t syncWord, uint16_t preambleLength) {
-  // set module properties
-  int16_t state = this->mod->init();
-  RADIOLIB_ASSERT(state);
-  this->mod->hal->pinMode(this->mod->getIrq(), this->mod->hal->GpioModeInput);
-  this->mod->hal->pinMode(this->mod->getGpio(), this->mod->hal->GpioModeInput);
+  int16_t state;
+
+  // MB: added warmStart
+  if (this->warmStart != RADIOLIB_BEGIN_HOT) {
+
+    // set module properties
+    state = this->mod->init();
+    RADIOLIB_ASSERT(state);
+    this->mod->hal->pinMode(this->mod->getIrq(), this->mod->hal->GpioModeInput);
+    this->mod->hal->pinMode(this->mod->getGpio(), this->mod->hal->GpioModeInput);
+
+  }
 
   // set IRQ mapping - it is different for LoRa and FSK mode
   this->irqMap[RADIOLIB_IRQ_TX_DONE] = RADIOLIB_SX127X_CLEAR_IRQ_FLAG_TX_DONE;
@@ -27,14 +34,18 @@ int16_t SX127x::begin(const uint8_t* chipVersions, uint8_t numVersions, uint8_t 
   this->irqMap[RADIOLIB_IRQ_CAD_DETECTED] = RADIOLIB_SX127X_CLEAR_IRQ_FLAG_CAD_DETECTED;
   this->irqMap[RADIOLIB_IRQ_TIMEOUT] = RADIOLIB_SX127X_CLEAR_IRQ_FLAG_RX_TIMEOUT;
 
-  // try to find the SX127x chip
-  if(!SX127x::findChip(chipVersions, numVersions)) {
-    RADIOLIB_DEBUG_BASIC_PRINTLN("No SX127x found!");
-    state = this->mod->term();
-    RADIOLIB_ASSERT(state);
-    return(RADIOLIB_ERR_CHIP_NOT_FOUND);
+  if (this->warmStart == RADIOLIB_BEGIN_COLD) {
+
+    // try to find the SX127x chip
+    if(!SX127x::findChip(chipVersions, numVersions)) {
+      RADIOLIB_DEBUG_BASIC_PRINTLN("No SX127x found!");
+      state = this->mod->term();
+      RADIOLIB_ASSERT(state);
+      return(RADIOLIB_ERR_CHIP_NOT_FOUND);
+    }
+    RADIOLIB_DEBUG_BASIC_PRINTLN("M\tSX127x");
+
   }
-  RADIOLIB_DEBUG_BASIC_PRINTLN("M\tSX127x");
 
   // set mode to standby
   state = standby();
@@ -55,9 +66,11 @@ int16_t SX127x::begin(const uint8_t* chipVersions, uint8_t numVersions, uint8_t 
   state = SX127x::setSyncWord(syncWord);
   RADIOLIB_ASSERT(state);
 
-  // set over current protection
-  state = SX127x::setCurrentLimit(60);
-  RADIOLIB_ASSERT(state);
+  if (this->warmStart != RADIOLIB_BEGIN_HOT) {
+    // set over current protection
+    state = SX127x::setCurrentLimit(60);
+    RADIOLIB_ASSERT(state);
+  }
 
   // set preamble length
   state = SX127x::setPreambleLength(preambleLength);
@@ -71,11 +84,18 @@ int16_t SX127x::begin(const uint8_t* chipVersions, uint8_t numVersions, uint8_t 
 }
 
 int16_t SX127x::beginFSK(const uint8_t* chipVersions, uint8_t numVersions, uint32_t freqDev, uint32_t rxBw, uint16_t preambleLength) {
-  // set module properties
-  int16_t state = this->mod->init();
-  RADIOLIB_ASSERT(state);
-  this->mod->hal->pinMode(this->mod->getIrq(), this->mod->hal->GpioModeInput);
-  this->mod->hal->pinMode(this->mod->getGpio(), this->mod->hal->GpioModeInput);
+  int16_t state;
+
+  // MB: added warmStart
+  if (this->warmStart != RADIOLIB_BEGIN_HOT) {
+
+    // set module properties
+    state = this->mod->init();
+    RADIOLIB_ASSERT(state);
+    this->mod->hal->pinMode(this->mod->getIrq(), this->mod->hal->GpioModeInput);
+    this->mod->hal->pinMode(this->mod->getGpio(), this->mod->hal->GpioModeInput);
+
+  }
 
   // set IRQ mapping - it is different for LoRa and FSK mode
   this->irqMap[RADIOLIB_IRQ_TX_DONE] = RADIOLIB_SX127X_FLAG_PACKET_SENT << 8;
@@ -89,14 +109,18 @@ int16_t SX127x::beginFSK(const uint8_t* chipVersions, uint8_t numVersions, uint3
   this->irqMap[RADIOLIB_IRQ_CAD_DETECTED] = RADIOLIB_IRQ_NOT_SUPPORTED;
   this->irqMap[RADIOLIB_IRQ_TIMEOUT] = RADIOLIB_SX127X_FLAG_TIMEOUT << 0;
 
-  // try to find the SX127x chip
-  if(!SX127x::findChip(chipVersions, numVersions)) {
-    RADIOLIB_DEBUG_BASIC_PRINTLN("No SX127x found!");
-    state = this->mod->term();
-    RADIOLIB_ASSERT(state);
-    return(RADIOLIB_ERR_CHIP_NOT_FOUND);
+  if (this->warmStart == RADIOLIB_BEGIN_COLD) {
+
+    // try to find the SX127x chip
+    if(!SX127x::findChip(chipVersions, numVersions)) {
+      RADIOLIB_DEBUG_BASIC_PRINTLN("No SX127x found!");
+      state = this->mod->term();
+      RADIOLIB_ASSERT(state);
+      return(RADIOLIB_ERR_CHIP_NOT_FOUND);
+    }
+    RADIOLIB_DEBUG_BASIC_PRINTLN("M\tSX127x");
+
   }
-  RADIOLIB_DEBUG_BASIC_PRINTLN("M\tSX127x");
 
   // set mode to standby
   state = standby();
@@ -109,9 +133,11 @@ int16_t SX127x::beginFSK(const uint8_t* chipVersions, uint8_t numVersions, uint3
     RADIOLIB_ASSERT(state);
   }
 
-  // enable/disable OOK
-  state = setOOK(this->enableOOK);
-  RADIOLIB_ASSERT(state);
+  if (this->warmStart != RADIOLIB_BEGIN_HOT) {
+    // enable/disable OOK
+    state = setOOK(this->enableOOK);
+    RADIOLIB_ASSERT(state);
+  }
 
   // set frequency deviation
   state = SX127x::setFrequencyDeviation(freqDev);
@@ -133,22 +159,28 @@ int16_t SX127x::beginFSK(const uint8_t* chipVersions, uint8_t numVersions, uint3
   state = SX127x::setRxBandwidth(rxBw);
   RADIOLIB_ASSERT(state);
 
-  // set over current protection
-  state = SX127x::setCurrentLimit(60);
-  RADIOLIB_ASSERT(state);
+  if (this->warmStart != RADIOLIB_BEGIN_HOT) {   // MB: skip these if "hot":
 
-  // set preamble length
-  state = SX127x::setPreambleLength(preambleLength);
-  RADIOLIB_ASSERT(state);
+    // set over current protection
+    state = SX127x::setCurrentLimit(60);
+    RADIOLIB_ASSERT(state);
+
+    // MB: this will clobber the preambleDetLength, can do this later from outside if "hot":
+    // set preamble length
+    state = SX127x::setPreambleLength(preambleLength);
+    RADIOLIB_ASSERT(state);
+  }
 
   // set preamble polarity
   state = invertPreamble(false);
   RADIOLIB_ASSERT(state);
 
-  // set default sync word
-  uint8_t syncWord[] = {0x12, 0xAD};
-  state = setSyncWord(syncWord, 2);
-  RADIOLIB_ASSERT(state);
+  if (this->warmStart != RADIOLIB_BEGIN_HOT) {  // MB: skip doing what we'll surely re-do
+    // set default sync word
+    uint8_t syncWord[] = {0x12, 0xAD};
+    state = setSyncWord(syncWord, 2);
+    RADIOLIB_ASSERT(state);
+  }
 
   // disable address filtering
   state = disableAddressFiltering();
@@ -158,36 +190,46 @@ int16_t SX127x::beginFSK(const uint8_t* chipVersions, uint8_t numVersions, uint3
   state = setRSSIConfig(2);
   RADIOLIB_ASSERT(state);
 
-  // set default encoding
-  state = setEncoding(RADIOLIB_ENCODING_NRZ);
-  RADIOLIB_ASSERT(state);
+  if (this->warmStart != RADIOLIB_BEGIN_HOT) {  // MB: skip doing what we'll likely re-do
 
-  // set default packet length mode
-  state = variablePacketLengthMode();
+    // set default encoding
+    state = setEncoding(RADIOLIB_ENCODING_NRZ);
+    RADIOLIB_ASSERT(state);
+
+    // set default packet length mode
+    state = variablePacketLengthMode();
+
+  }
 
   return(state);
 }
 
-int16_t SX127x::transmit(const uint8_t* data, size_t len, uint8_t addr) {
+int16_t SX127x::transmit(const uint8_t* data, size_t len, uint8_t addr, RadioLibTime_t timeout) {
   // set mode to standby
   int16_t state = setMode(RADIOLIB_SX127X_STANDBY);
   RADIOLIB_ASSERT(state);
 
+  // MB: Make sure the FIFO is empty to avoid spurious re-transmissions of received data
+  // the FIFO can be cleared by setting the FIFO-overun bit - now done within clearTxBuffer()
+  clearTxBuffer();
+
   int16_t modem = getActiveModem();
   RadioLibTime_t start = 0;
-  RadioLibTime_t timeout = 0;
-  RadioLibTime_t toa = getTimeOnAir(len);
-  if(modem == RADIOLIB_SX127X_LORA) {
-    // calculate timeout in ms (about 150 % of expected time-on-air)
-    timeout = (toa * 1500) / 1000000;
+  // mb: accept timeout as a param, can then skip the calculation of air time
+  if (timeout == 0) {
+    RadioLibTime_t toa = getTimeOnAir(len);
+    if(modem == RADIOLIB_SX127X_LORA) {
+      // calculate timeout in ms (about 150 % of expected time-on-air)
+      timeout = (toa * 1500) / 1000000;
 
-  } else if(modem == RADIOLIB_SX127X_FSK_OOK) {
-    // calculate timeout in ms (5ms + about 500 % of expected time-on-air)
-    timeout = 5 + (toa * 5) / 1000;
+    } else if(modem == RADIOLIB_SX127X_FSK_OOK) {
+      // calculate timeout in ms (5ms + about 500 % of expected time-on-air)
+      timeout = 5 + (toa * 5) / 1000;
 
-  } else {
-    return(RADIOLIB_ERR_UNKNOWN);
-  
+    } else {
+      return(RADIOLIB_ERR_UNKNOWN);
+    
+    }
   }
 
   // start transmission
@@ -653,7 +695,6 @@ int16_t SX127x::setCurrentLimit(uint8_t currentLimit) {
 }
 
 int16_t SX127x::setPreambleLength(size_t preambleLength, size_t preambleDetLength) {
-  (void)preambleDetLength;
   
   // set mode to standby
   int16_t state = setMode(RADIOLIB_SX127X_STANDBY);
@@ -677,6 +718,26 @@ int16_t SX127x::setPreambleLength(size_t preambleLength, size_t preambleDetLengt
     uint16_t numBytes = preambleLength / 8;
     state = this->mod->SPIsetRegValue(RADIOLIB_SX127X_REG_PREAMBLE_MSB_FSK, (uint8_t)((numBytes >> 8) & 0xFF));
     state |= this->mod->SPIsetRegValue(RADIOLIB_SX127X_REG_PREAMBLE_LSB_FSK, (uint8_t)(numBytes & 0xFF));
+
+    // MB: added setting of preambleDetLength:
+    // if no value is specified for preambleDetLength, use the value best corresponding to preambleLength
+    if(preambleDetLength == 0xFFFFFFFF)
+      preambleDetLength = numBytes;
+    else
+      preambleDetLength /= 8;
+    if (preambleDetLength > 3)
+      preambleDetLength = 3;
+    if (preambleDetLength == 0) {
+      state |= this->mod->SPIsetRegValue(RADIOLIB_SX127X_REG_PREAMBLE_DETECT,
+                (RADIOLIB_SX127X_PREAMBLE_DETECTOR_OFF | 0 | RADIOLIB_SX127X_PREAMBLE_DETECTOR_TOL));
+    } else {
+      uint8_t raw = preambleDetLength == 3? RADIOLIB_SX127X_PREAMBLE_DETECTOR_3_BYTE :
+                    preambleDetLength == 2? RADIOLIB_SX127X_PREAMBLE_DETECTOR_2_BYTE :
+                                            RADIOLIB_SX127X_PREAMBLE_DETECTOR_1_BYTE;
+      state |= this->mod->SPIsetRegValue(RADIOLIB_SX127X_REG_PREAMBLE_DETECT,
+                 RADIOLIB_SX127X_PREAMBLE_DETECTOR_ON | raw | (5 * preambleDetLength));
+    }
+
     return(state);
   }
 
@@ -907,7 +968,14 @@ int16_t SX127x::setAFC(bool isEnabled) {
   }
 
   //set AFC auto on/off
-  return(this->mod->SPIsetRegValue(RADIOLIB_SX127X_REG_RX_CONFIG, isEnabled ? RADIOLIB_SX127X_AFC_AUTO_ON : RADIOLIB_SX127X_AFC_AUTO_OFF, 4, 4));
+  int16_t state = this->mod->SPIsetRegValue(RADIOLIB_SX127X_REG_RX_CONFIG, isEnabled ? RADIOLIB_SX127X_AFC_AUTO_ON : RADIOLIB_SX127X_AFC_AUTO_OFF, 4, 4);
+  RADIOLIB_ASSERT(state);
+
+  // MB: turn on AFC auto-clear
+  if (isEnabled)
+      state = this->mod->SPIsetRegValue(RADIOLIB_SX127X_REG_AFC_FEI, 0x01);
+
+  return state;
 }
 
 int16_t SX127x::setAFCAGCTrigger(uint8_t trigger) {
@@ -924,9 +992,13 @@ int16_t SX127x::setSyncWord(uint8_t* syncWord, size_t len) {
   uint8_t modem = getActiveModem();
   if(modem == RADIOLIB_SX127X_FSK_OOK) {
 
+    // MB: turn off auto-restart:
+    int16_t state = this->mod->SPIsetRegValue(RADIOLIB_SX127X_REG_SYNC_CONFIG, RADIOLIB_SX127X_AUTO_RESTART_RX_MODE_OFF, 7, 6);
+    RADIOLIB_ASSERT(state);
+
     // disable sync word in case len is 0
     if(len == 0) {
-      int16_t state = this->mod->SPIsetRegValue(RADIOLIB_SX127X_REG_SYNC_CONFIG, RADIOLIB_SX127X_SYNC_OFF, 4, 4);
+      state = this->mod->SPIsetRegValue(RADIOLIB_SX127X_REG_SYNC_CONFIG, RADIOLIB_SX127X_SYNC_OFF, 4, 4);
       return(state);
     }
 
@@ -940,7 +1012,7 @@ int16_t SX127x::setSyncWord(uint8_t* syncWord, size_t len) {
     }
 
     // enable sync word recognition
-    int16_t state = this->mod->SPIsetRegValue(RADIOLIB_SX127X_REG_SYNC_CONFIG, RADIOLIB_SX127X_SYNC_ON, 4, 4);
+    state = this->mod->SPIsetRegValue(RADIOLIB_SX127X_REG_SYNC_CONFIG, RADIOLIB_SX127X_SYNC_ON, 4, 4);
     state |= this->mod->SPIsetRegValue(RADIOLIB_SX127X_REG_SYNC_CONFIG, len - 1, 2, 0);
     RADIOLIB_ASSERT(state);
 
@@ -1625,7 +1697,7 @@ bool SX127x::findChip(const uint8_t* vers, uint8_t num) {
 
 int16_t SX127x::setMode(uint8_t mode) {
   uint8_t checkMask = 0xFF;
-  if((getActiveModem() == RADIOLIB_SX127X_FSK_OOK) && (mode == RADIOLIB_SX127X_RX)) {
+  if((mode == RADIOLIB_SX127X_RX) && (getActiveModem() == RADIOLIB_SX127X_FSK_OOK)) {  // mb: swapped order
     // disable checking of RX bit in FSK RX mode, as it sometimes seem to fail (#276)
     checkMask = 0xFE;
   }

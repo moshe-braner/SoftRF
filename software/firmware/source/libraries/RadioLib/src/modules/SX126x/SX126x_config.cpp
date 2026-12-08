@@ -713,6 +713,9 @@ int16_t SX126x::config(uint8_t modem) {
   state |= setDioIrqParams(RADIOLIB_SX126X_IRQ_NONE, RADIOLIB_SX126X_IRQ_NONE);
   RADIOLIB_ASSERT(state);
 
+  if (this->warmStart == RADIOLIB_BEGIN_HOT)   // MB: skip calibration if a "hot" start
+    return state;
+
   // calibrate all blocks
   data[0] = RADIOLIB_SX126X_CALIBRATE_ALL;
   state = this->mod->SPIwriteStream(RADIOLIB_SX126X_CMD_CALIBRATE, data, 1, true, false);

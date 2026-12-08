@@ -154,7 +154,8 @@ class SX126x: public PhysicalLayer {
       \param addr Address to send the data to. Will only be added if address filtering was enabled.
       \returns \ref status_codes
     */
-    int16_t transmit(const uint8_t* data, size_t len, uint8_t addr = 0) override;
+    //MB: added timeout param, in ms, if known (else 0), so as to skip the calculation
+    int16_t transmit(const uint8_t* data, size_t len, uint8_t addr = 0, RadioLibTime_t timeout = 0) override;
 
     /*!
       \brief Blocking binary receive method.
