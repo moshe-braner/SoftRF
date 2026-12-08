@@ -26,7 +26,7 @@
 #include <stdint.h>
 //#include <string.h>
 
-#include <protocol.h>
+#include "protocol.h"
 #include <TimeLib.h>
 
 #include "../../../SoftRF.h"
@@ -37,6 +37,10 @@
 //#include "../../protocol/data/NMEA.h"
 #include "../../protocol/data/FNF.h"
 //#include "../../driver/Bluetooth.h"
+
+// forward declarations
+bool fanet_decode(void *pkt, container_t *this_aircraft, ufo_t *fop);
+size_t fanet_encode(void *pkt, container_t *this_aircraft);
 
 const rf_proto_desc_t fanet_proto_desc = {
   "FANET",
@@ -67,6 +71,9 @@ const rf_proto_desc_t fanet_proto_desc = {
      // although the .bandwidth field is not used in FANET
 
   .air_time         = FANET_AIR_TIME,
+
+  .decode          = &fanet_decode,
+  .encode          = &fanet_encode,
 
   .tm_type          = RF_TIMING_INTERVAL,
   .tx_interval_min  = FANET_TX_INTERVAL_MIN,
@@ -181,6 +188,8 @@ uint8_t  fanet_sos_count    = 0;
 
 bool fanet_decode(void *fanet_pkt, container_t *this_aircraft, ufo_t *fop) {
 
+//Serial.println("fanet_decode()...");
+
   fanet_packet_t *pkt = (fanet_packet_t *) fanet_pkt;
   uint8_t *raw = (uint8_t *) fanet_pkt;
   unsigned int altitude;
@@ -222,21 +231,37 @@ bool fanet_decode(void *fanet_pkt, container_t *this_aircraft, ufo_t *fop) {
     fop->protocol = RF_PROTOCOL_FANET;
     fop->addr_type = ADDR_TYPE_FLARM;    // i.e., device - was ADDR_TYPE_FANET
     fop->timestamp = this_aircraft->timestamp;
+//Serial.println("...lat/lon");
     fop->gnsstime_ms = millis();
     payload_absolut2coord(&(fop->latitude), &(fop->longitude),
       ((uint8_t *) pkt) + FANET_HEADER_SIZE);
+    float maxdx = (settings->hrange? 1000.0f * settings->hrange : 200000.0f);
+    if (fabs(fop->latitude - this_aircraft->latitude) * 111300.0f > maxdx)
+        return false;
+    if (fabs(fop->longitude - this_aircraft->longitude) * 111300.0f * CosLat() > maxdx)
+        return false;
   }
 
   bool rval = false;
 
   if (pkt->type == 1) {  /* Tracking  */
 
+//Serial.println("...altitude");
     altitude = ((pkt->altitude_msb << 8) | pkt->altitude_lsb);
     if (pkt->altitude_scale) {
       altitude = altitude * 4 /* -2 */;
     }
-    fop->altitude = (float) altitude;
 
+    // FANET altitude is above MSL (as GXAirCom, OpenAce); SoftRF keeps
+    // altitudes above the ellipsoid internally - our own geoid separation
+    // is close enough within FANET range
+    fop->altitude = (float) altitude + this_aircraft->geoid_separation;
+
+    float maxaltdiff = (settings->vrange? 100.0f * settings->vrange : 40000.0f);
+    if (fabs(fop->altitude - this_aircraft->altitude) > maxaltdiff)
+        return false;
+
+//Serial.println("...acft_type");
     fop->aircraft_type = AT_FROM_FANET(pkt->aircraft_type);
 
     fop->airborne = 1;     // implied by packet type 1
@@ -267,7 +292,7 @@ bool fanet_decode(void *fanet_pkt, container_t *this_aircraft, ufo_t *fop) {
       offset_int *= 4;
     }
 
-    fop->pressure_altitude = fop->altitude + (float) offset_int;
+    fop->pressure_altitude = (float) altitude + (float) offset_int;
 #endif
 
     fop->stealth = 0;
@@ -305,9 +330,9 @@ bool fanet_decode(void *fanet_pkt, container_t *this_aircraft, ufo_t *fop) {
 
     uint8_t status = ((uint8_t *) fanet_pkt)[FANET_HEADER_SIZE + 6];
 
-    fop->airborne = 0;                                  // implied by packet type 7
-    fop->altitude = this_aircraft->altitude;            // use own alt as estimate
-    fop->aircraft_type = ((status >> 4) & 0x0F) + 32;   // no overlap with aircraft type codes
+    fop->airborne = 0;                                // implied by packet type 7
+    fop->altitude = 0.0;                              // to be replaced with last-known altitude
+    fop->aircraft_type = ((status >> 4) & 0x0F) + 32; // no overlap with aircraft type codes
     fop->course = 0;
     fop->speed = 0;
     fop->vs = 0;
@@ -464,6 +489,12 @@ bool fanet_decode(void *fanet_pkt, container_t *this_aircraft, ufo_t *fop) {
       fnf_queued_ack_id     = pkt->address;
   }
 
+  if (rval) {   // only tracking packets (including ground tracking) are counted
+//Serial.println("...++rx_count");
+      ++rx_packets_counter;
+      ++fanet_packets_counter;
+  }
+
   return rval;
 }
 
@@ -594,14 +625,16 @@ static size_t fanet_type1_encode(void *fanet_pkt, container_t *this_aircraft) {
   uint32_t id = this_aircraft->addr;
   float lat = this_aircraft->latitude;
   float lon = this_aircraft->longitude;
-  int16_t alt = (int16_t) this_aircraft->altitude;
-  unsigned int aircraft_type =  this_aircraft->aircraft_type;
+  /* FANET altitude is above MSL, ours is kept above the ellipsoid */
+  float alt_msl = this_aircraft->altitude - this_aircraft->geoid_separation;
+  int16_t alt = (int16_t) alt_msl;
+  unsigned int aircraft_type = this_aircraft->aircraft_type;
   float speed = this_aircraft->speed * _GPS_KMPH_PER_KNOT;
   float climb = this_aircraft->vs / (_GPS_FEET_PER_METER * 60.0);
   float heading = this_aircraft->course;
   float turnrate = 0;
   int16_t alt_diff = this_aircraft->pressure_altitude == 0 ? 0 :
-          (int16_t) (this_aircraft->pressure_altitude - this_aircraft->altitude);
+          (int16_t) (this_aircraft->pressure_altitude - alt_msl);
 
   fanet_packet_t *pkt = (fanet_packet_t *) fanet_pkt;
 
@@ -703,7 +736,8 @@ size_t fanet_encode(void *fanet_pkt, container_t *this_aircraft) {
       char sos_msg[60];
       snprintf(sos_msg, sizeof(sos_msg), "SOS %s %.4f,%.4f,%0f",
           (ground_status == GROUND_STATUS_NEED_MED? "NEED MED" : "DISTRESS"),
-          this_aircraft->latitude, this_aircraft->longitude, this_aircraft->altitude);
+          this_aircraft->latitude, this_aircraft->longitude,
+          this_aircraft->altitude - this_aircraft->geoid_separation);  // MSL
       return fanet_type3_encode(fanet_pkt, this_aircraft, sos_msg);
     }
     // SOS message every 30 sec, ground tracking every few seconds:

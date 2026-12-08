@@ -24,7 +24,7 @@
 
 #include <stdint.h>
 
-#include <protocol.h>
+#include "protocol.h"
 
 #include "../../../SoftRF.h"
 #include "../../driver/RF.h"
@@ -52,6 +52,9 @@ const rf_proto_desc_t uat978_proto_desc = {
   .bandwidth       = RF_RX_BANDWIDTH_SS_1567KHZ,
 
   .air_time        = UAT978_AIR_TIME,
+
+  .decode          = &uat978_decode,
+  .encode          = &uat978_encode,
 
   .tm_type         = RF_TIMING_INTERVAL,
   .tx_interval_min = UAT978_TX_INTERVAL_MIN,

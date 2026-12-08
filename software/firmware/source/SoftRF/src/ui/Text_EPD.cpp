@@ -34,7 +34,7 @@
 #include "../driver/GNSS.h"
 #include "../driver/LED.h"
 
-#include <protocol.h>
+#include "../protocol/radio/protocol.h"
 #include "../protocol/radio/Legacy.h"
 
 #include <gfxfont.h>

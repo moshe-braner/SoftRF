@@ -3,7 +3,7 @@ Basic Documentation for Moshe Braner's version of SoftRF
 
 By Moshe Braner
 
-This version last updated Sep 29, 2026 to fit software version MB208
+This version last updated Dec. 7, 2026 to fit software version MB210
 The latest version of this document is always here:
   https://github.com/moshe-braner/SoftRF/blob/master/software/firmware/documentation
 or direct link:
@@ -18,7 +18,7 @@ PART 1: USER GUIDE
 
 WHAT IS SOFTRF
 
-SoftRF is a do-it-yourself, multifunctional, compatible, radio-based proximity awareness system for general aviation.  SoftRF is free, open-source software that runs on inexpensive off-the-shelf hardware.  This software, when installed on suitable hardware and carried in an aircraft, transmits data on its position, and receives position data from other aircraft with compatible systems.  It can send information about nearby traffic, in standard formats, to visualization devices and to navigation software commonly used in sailplanes.  Several radio communications and local data exchange protocols are supported.  The one of interest to most glider pilots is the FLARM-compatible "Latest" mode.  SoftRF can also work in the FANET protocol popular with paragliders, and more.
+SoftRF is a do-it-yourself, multifunctional, compatible, radio-based proximity awareness system for general aviation.  SoftRF is free, open-source software that runs on inexpensive off-the-shelf hardware.  This software, when installed on suitable hardware and carried in an aircraft, transmits data on its position, and receives position data from other aircraft with compatible systems.  It can send information about nearby traffic, in standard formats, to visualization devices and to navigation software commonly used in sailplanes.  Several radio communications and local data exchange protocols are supported.  The one of interest to most glider pilots is the FLARM-compatible "Latest" mode.  SoftRF can also work in the FANET protocol popular with paragliders, and more.  With suitable hardware it can even listen to ADS-B signals.
 
 Using SoftRF in your aircraft (when configured to use the "Latest" protocol) will:
 * make you visible to FLARMs and other SoftRF devices
@@ -70,7 +70,7 @@ HOW TO USE SOFTRF
 
 Hardware choices
 
-At this time my version of SoftRF runs specifically on certain devices with "system on a chip" CPU.  Namely the device from the LilyGo (TTGO) company they call the "T-Beam" (not the "T-Beam Supreme"), and also several NRF52840-based devices including the LilyGo T-Echo and T-Echo Plus, the Thinknode M1 and M3, and the Sensecap T1000-E (not the T1000-A). The T-Beam and T-Echo are also called the "Prime Mark II" and "Badge" editions of SoftRF, respectively.  And the M1, M3 and T1000-E are also called the Handheld, Pocket and Card editions, respectively.
+At this time my version of SoftRF runs specifically on certain devices with "system on a chip" CPU.  Namely the device from the LilyGo (TTGO) company they call the "T-Beam" (not the "T-Beam Supreme"), and also several NRF52840-based devices including the LilyGo T-Echo and T-Echo Plus, the Thinknode M1 and M3, the Sensecap T1000-E (not the T1000-A) and the Meshtracker X1. The T-Beam and T-Echo are also called the "Prime Mark II" and "Badge" editions of SoftRF, respectively.  And the M1, M3, T1000-E and X1 are also called the Handheld, Pocket, Card and Card-Mk3 editions, respectively.
 
 If you are buying a device, be sure to order the version that fits your regional radio frequencies.  I.e., in Europe the 868 MHz version, in the USA the 915 MHz version, etc.  I suspect the two mentioned are really the same board, but with possibly different antennas.  The 433/470 MHz board (for use in China) is definitely different!
 
@@ -116,7 +116,7 @@ Another alternative to the built-in GNSS module is to add an external one.  See 
 
 The T-Echo (or Thinknode M1) offers a 1.5-inch e-paper display, which makes the device more self-contained.  But adjusting the settings on the T-Echo is more difficult than on the T-Beam, because the T-Echo does not have WiFi connectivity.  It also transmits at lower power, and the stock antenna is nice-looking but has low performance.  And it is more difficult to attach other devices to it.
 
-The Thinknode M3 offers the ability to run SoftRF in a very compact self-contained unit. The Sensecap T1000-E is similarly compact, and also has extra flash memory which allows it to record flight logs, as can the T-Beam and T-Echo and M1 but not the M3.  If you choose the T1000-E, be sure to read the instructions on how to do the necessary downgrade of the bootloader before installing SoftRF on it.
+The Thinknode M3 offers the ability to run SoftRF in a very compact self-contained unit. The Sensecap T1000-E is similarly compact, and also has extra flash memory which allows it to record flight logs, as can the T-Beam and T-Echo and M1 but not the M3.  The new Meshtracker X1 is similar to the T1000-E but can also receive ADS-B.  If you choose the T1000-E or the X1, be sure to read the instructions on how to do the necessary downgrade of the bootloader before installing SoftRF on it.
 
 See also Jim Hogue's detailed document:
 https://github.com/moshe-braner/SoftRF/blob/master/documents/Guide_to_Building_SoftRF_and_SkyView-Jim_Hogue.pdf
@@ -134,7 +134,7 @@ Or, a hybrid power system can be used, combining external USB power and an on-bo
 
 Yet another way to power the T-Beam, without a battery, is to supply it +5 volts but not via the USB jack.  My preferred way to do that is to feed it to the + tab of the battery holder via a standard silicon diode (to reduce the voltage to about 4.3), and to add a resistor (about 2-5 Kohms) in parallel with the battery holder.  (Or use a 3.7V power converter - the DD4012SA is available in that voltage - then there is no need for the diode.)  This avoids needing space under the device for the USB plug.
 
-The other devices have the same options: internal battery, USB power, or both.  The M3 and T1000-E are sealed, thus the internal battery is not accessible, and they use a magnetic USB connector.
+The other devices have the same options: internal battery, USB power, or both.  The M3, T1000-E and X1 are sealed, thus the internal battery is not accessible, and they use a magnetic USB connector (regular USB-C on the X1).
 
 After several weeks in the apparently "off" mode, the battery installed in a SoftRF may be depleted.  This seems to happen in some boards more than others.  Always recharge the battery before attempting to use the device for a long flight following a storage period of more than a couple of weeks.
 
@@ -154,23 +154,23 @@ If a battery is installed on the board, the T-Beam is never completely turned "o
 
 The T-Echo has a Reset button and a Mode button on the side, along with a touch pad on top.  Pressing either the Reset button or the Mode button turns it on.  To turn it off, press and hold the Mode button.  Press the Mode button briefly to cycle through several screens.  Some of the screens only show "NO FIX" if a GNSS fix is not yet available.  The last screen (added in my version) shows some of the SoftRF settings - see below about changing the settings.  Find more info about operating the T-Echo ("Badge Edition") here:
     https://github.com/lyusupov/SoftRF/wiki/Badge-Edition
-Note that in this version of SoftRF, if you touch and hold the touch pad, for 2 seconds, the display will show "SCREEN SAVER" and then go blank, but the device will keep operating.  Click the Mode button to activate the display again.  If you press and hold and then release the Mode button while touching the pad, the T-Echo will turn off with a sleepy-face icon on the display.  Otherwise it will say "screen saver" and then the display will be blank.  You can tell it is sleeping (unlike the screen saver mode while operating) by the 3-color LED next to the display being dark.
+Note that in this version of SoftRF, if you touch and hold the touch pad, for 2 seconds, the display will show "SCREEN SAVER" and then go blank, but the device will keep operating.  Click the Mode button to activate the display again.  If you press and hold and then release the Mode button while touching the pad, it will say "screen saver" and then the display turn blank as the T-Echo turns off.  Otherwise it will turn off with a sleepy-face icon on the display.  If the screen is blank you can tell it is sleeping (unlike the screen saver mode while operating) by the 3-color LED next to the display being dark.
 
 The Thinknode M1 turns on and off the same way as the T-Echo.
 
-To turn on the Thinknode M3 or the T1000-E, click the button.  Press and hold the button to turn it off.  The LED will show red while booting and while shutting down, otherwise green or blue (see below).
+To turn on the Thinknode M3 or the T1000-E or X1, click the button.  Press and hold the button to turn it off.  The LED will show red while booting and while shutting down, otherwise green or blue (see below).
 
-On the Thinknode M3 and T1000-E, too, when connected to (or disconnected from) USB power, will start up briefly but then go back to sleep and just charge the battery.  (Before going back to sleep, and also when booting normally, the M1, M3 and T1000-E will make from 1 to 5 beeps to indicate the state of charge of the battery, from one low pitched beep for an empty battery, to 5 short high pitched beeps for a full battery.)  To make these devices boot normally while attached to USB power, can either first let it fully boot on battery power and only then connect USB power, or, enable the "power_ext" setting (mentioned above).
+On the Thinknode M3, T1000-E and X1, too, when connected to (or disconnected from) USB power, will start up briefly but then go back to sleep and just charge the battery.  (Before going back to sleep, and also when booting normally, the M1, M3, T1000-E and X1 will make from 1 to 5 beeps to indicate the state of charge of the battery, from one low pitched beep for an empty battery, to 5 short high pitched beeps for a full battery.)  To make these devices boot normally while attached to USB power, can either first let it fully boot on battery power and only then connect USB power, or, enable the "power_ext" setting (mentioned above).
 
 After booting, SoftRF waits for the GNSS module to determine its location.  On a T-Beam (v1.x) the blue LED blinks rapidly (4 times per second) until a "fix" is achieved, at which point the GNSS red LED starts blinking slowly (once per second).  One can also see the number of satellites on the OLED display.  After that, if transmissions are off the blue LED is off.  If transmissions are on, the blue LED stays lit, unless the battery voltage is low, in which case it blinks slowly.
 
 On the T-Echo and M1 the display will show the number of GNSS satellites being received from, and more.  In addition, on the T-Echo the green part of the LED closest to the display will change from rapid blinking to constantly on (or slow blinking it battery is low).  Similarly on the M1 the LED will blink rapidly while waiting for a fix, and will stay lit once it is attained.
 
-On the M3 the LED will change from green to blue once a GNSS fix is attained.
+On the M3 and X1 the LED will change from green to blue once a GNSS fix is attained.
 
-On the T1000-E the green LED will blink rapidly while waiting for a fix, and will stay lit once it is attained (or slow blinking it battery is low).
+On the T1000-E the green LED will blink rapidly while waiting for a fix, and will stay lit once it is attained (or slow blinking if the battery charge is low).
 
-If a buzzer is installed on a T-Beam, it will emit a series of 4 beeps rising in pitch when done booting.  On the M1, M3 and T1000-E, an early beep (and turn-on of red LED) while booting, then when booting is complete a single beep followed by 1-5 short beeps to report the battery charge state (see above).  Later the busser will emit 2 shorter beeps rising in pitch when a GNSS fix is achieved.
+If a buzzer is installed on a T-Beam, it will emit a series of 4 beeps rising in pitch when done booting.  On the M1, M3, T1000-E and X1, an early beep (and turn-on of red LED) while booting, then when booting is complete a single beep followed by 1-5 short beeps to report the battery charge state (see above).  Later the buzzer will emit 2 beeps rising in pitch when a GNSS fix is achieved.
 
 Installing firmware for the first time
 
@@ -188,11 +188,12 @@ Note that anything connected to pin 2 on the T-Beam board may need to be disconn
 
 The T-Echo, M1, and M3 usually include a "bootloader" which makes it easy to update the firmware.  See the "updating the firmware" section below.
 
-The T1000-E comes with a bootloader that is not compatible with SoftRF.  One needs to "downgrade" the bootloader and "soft device" to version 6.1.1.  Can follow the instructions on this page set up by Vlad Belayev:
-    https://slash-bit.github.io/SoftRF-PG/
-or the more complicated method from this page from Linar Yusupov:
-    https://github.com/lyusupov/SoftRF/wiki/Card-Edition.-Quick-start
-Once that is done, can update the firmware using the same method as the T-Echo, M1 and M3.
+The T1000-E and X1 come from the factory with a bootloader that is not compatible with this version of SoftRF.  One needs to "downgrade" the bootloader and "soft device" to version 6.1.1.  Can follow the instructions on this easy-to-use page set up by Vlad Belayev:
+    https://skysignals.app/mysoftrf/flasher.html
+or the more complicated method described in these pages from Linar Yusupov:
+    T1000E: https://github.com/lyusupov/SoftRF/wiki/Card-Edition.-Quick-start
+    X1: https://github.com/lyusupov/SoftRF/wiki/Card-Edition-Mark-III.-Quick-start
+After that is done (once), can update the firmware using the same method as the T-Echo, M1 and M3.
 
 The Web Interface (T-Beam only)
 
@@ -228,7 +229,7 @@ But that tool does not offer the "Latest" alarm trigger method as a choice.  And
 
 Another method is to connect the T-Echo (or T-Beam, for that matter) via a USB cable to a computer with has a "terminal" program that can access the USB port as if it was a serial port.  Alternatively, use a Bluetooth terminal app.  Then look up the "Settings via NMEA" section in the "under the hood" document.
 
-A NEW and much better method is now available, and works for the T-Echo, M1, M3 and T1000-E: use the fantastic "Configurator" web page by Vlad Belayev: https://skysignals.app/mysoftrf/  It can be downloaded and used off-line too, at least via Bluetooth.  Open it in a browser that supports Web-BLE, e.g., Chrome or Edge, on a laptop or phone.  It connects to the device via Bluetooth LE, shows device status and settings (and traffic), and allows an easy way to change the settings.  It also allows connection via USB instead of Bluetooth (on some systems).  Turn on Bluetooth on your phone (or laptop), but do not "pair" the phone with the SoftRF device.  Instead, tap "BLE" (or "USB") in that web page, and select the SoftRF device in the list it shows.  This tool is still under development, so check back.  To use off-line on Android, tap the file in a file manager app and ask to open it in Chrome.  Chrome does not allow entering (nor bookmarking) the URL.  Tip: CX File Explorer allows adding a shortcut to the file to its home page.  Note: For compatibility with Vlad's Configurator (and direct configuration via NMEA), do not include the characters '$', '#' and '!' in any settings, such as fanet_name, igc_cs, etc.  If you have to include such a character (e.g., it is part of the SSID or password for a WiFi network), enter it into the settings.txt file directly.
+A NEW and much better method is now available, and works for the T-Echo, M1, M3, T1000-E and X1: use the fantastic "Configurator" web page by Vlad Belayev: https://skysignals.app/mysoftrf/  It can be downloaded and used off-line too, at least via Bluetooth.  Open it in a browser that supports Web-BLE, e.g., Chrome or Edge, on a laptop or phone.  It connects to the device via Bluetooth LE, shows device status and settings (and traffic), and allows an easy way to change the settings.  It also allows connection via USB instead of Bluetooth (on some systems).  Turn on Bluetooth on your phone (or laptop), but do not "pair" the phone with the SoftRF device.  Instead, tap "BLE" (or "USB") in that web page, and select the SoftRF device in the list it shows.  This tool is still under development, so check back.  To use off-line on Android, tap the file in a file manager app and ask to open it in Chrome.  Chrome does not allow entering (nor bookmarking) the URL.  Tip: CX File Explorer allows adding a shortcut to the file to its home page.  Note: For compatibility with Vlad's Configurator (and direct configuration via NMEA), do not include the characters '$', '#' and '!' in any settings, such as fanet_name, igc_cs, etc.  If you have to include such a character (e.g., it is part of the SSID or password for a WiFi network), enter it into the settings.txt file directly.
 
 
 Description of the basic settings:
@@ -243,19 +244,19 @@ Aircraft ID: 6 hex digits.  If your aircraft is registered, you can enter its IC
 
 ID type to use: You can choose ICAO (the ID entered above), or Device (the fixed device ID).  (Additional ID types are available, see the "under the hood" document.)  Keep in mind that the transmitted ID depends on TWO settings.  E.g., if you enter the ICAO ID into the ID field but leave the ID Type as "device" then it will still transmit the device ID.  Whether you choose ICAO ID, or device ID, you can register your chosen ID on http://ddb.glidernet.org/ as your aircraft.  Then OGN viewers such as https://glidertracker.org/ will display your registration or contest ID.   If you don't register it then only the cryptic (6 hex digits) transmitted ID will be shown in those viewers.
 
-Protocol:  Choose "Latest" for compatibility with the new (2024) FLARM radio protocol.  OGNTP and ADS-L are visible to OGN stations but invisible to FLARMS.  If you are using this device to see and be seen by other FLARM-equipped aircraft, choose "Latest".  The FANET and PilotAware protocols are also available choices, commonly used by paragliders, and by light planes in the UK, respectively.  Can also choose the ADS-L protocol.  Note that you can also choose to operate in two or more protocols at once, see the "under the hood" document.
+Protocol:  Choose "Latest" for compatibility with the new (2024) FLARM radio protocol.  OGNTP and ADS-L are visible to OGN stations but invisible to FLARMS.  If you are using this device to see and be seen by other FLARM-equipped aircraft, choose "Latest" - that too will be visible to OGN ground stations.  The FANET and PilotAware protocols are also available choices, commonly used by paragliders, and by light planes in the UK, respectively.  Can also choose the ADS-L protocol.  Note that you can also choose to operate in two or more protocols at once, see the "under the hood" document.
 
-Region (band): you must choose your geographical region, otherwise the radio will be on the wrong frequency and fail to communicate with the devices in other aircraft in your area.  E.g., choose EU (868 MHz) in Europe, and US (915 MHz) in the USA and Canada.  On devices other than the T-Beam the default region is "automatic", will be set upon first GNSS fix, but only saved for the future if the settings are saved manually.  Note: "automatic" does not work for all regions, it fails for CN, RU, KR... so set the region manually.
+Region (band): you must choose your geographical region, otherwise the radio may be on the wrong frequency and fail to communicate with the devices in other aircraft in your area.  E.g., choose EU (868 MHz) in Europe, and US (915 MHz) in the USA and Canada.  The default region is "automatic", will be set upon first GNSS fix, but only saved for the future if the settings are saved manually after the GPS fix is achieved.  Note: "automatic" does not work for all regions, it fails for CN, RU, KR... so set the region manually.
 
-Aircraft type: E.g., glider, powered plane, etc.  This is important for collision avoidance and situational awareness, and also for OGN tracking.  This version of SoftRF added the aircraft type "winch", see the relevant section below.
+Aircraft type: E.g., glider, paraglider, powered plane, etc.  This is important for collision avoidance and situational awareness, and also for OGN tracking.  This version of SoftRF added the aircraft type "winch", see the relevant section below.
 
-Alarm trigger: this setting chooses an algorithm to base collision warnings on.  Recommended: "Latest" (unique to my version), which mimics what FLARM does, predicting near-future paths of circling aircraft.  If neither aircraft is circling, this algorithm will automatically revert to the "Vector" method, which extrapolates straight lines.  And if movement is not determined, that (in my version) will revert to "Distance", which warns simply by the distance between the aircraft.  Thus, if you select "Latest", then ALL the algorithms are used as appropriate.  If you select "None" then you will not get collision warnings.  Select "PG Hill" to avoid alarms about paragliders until leaving vicinity of the launch hill.  Select "No PG" to avoid all alarms about paragliders.  The latter two use the Latest algorithm to warn about other aircraft types.  Note: FLARM does not generate collision warnings while it is not airborne.  My version of SoftRF follows that rule.
+Alarm trigger: this setting chooses an algorithm to base collision warnings on.  Recommended: "Latest" (unique to my version), which mimics what FLARM does, predicting near-future paths of circling aircraft.  If neither aircraft is circling, this algorithm will automatically revert to the "Vector" method, which extrapolates straight lines.  And if movement is not determined, that will revert to "Distance", which warns simply by the distance between the aircraft.  Thus, if you select "Latest", then ALL the algorithms are used as appropriate.  If you select "None" then you will not get collision warnings.  Select "PG Hill" to avoid alarms about paragliders until leaving vicinity of the launch hill.  Select "No PG" to avoid all alarms about paragliders.  The latter two choices use the "Latest" algorithm to warn about aircraft types other than paragliders.  Note: FLARM does not generate collision warnings while it is not airborne, and my version of SoftRF follows that rule.
 
-Volume: if a piezo buzzer is attached to the board for audible collision warnings, choose "Loud" here.  (It is not quite loud enough.)  If you get audible warnings via a connected device, e.g., XCsoar, then you can set the buzzer Volume to Low or Off.
+Volume: if a piezo buzzer is attached to the board for audible collision warnings, choose "Loud" here.  (It is not quite loud enough.)  If you get audible warnings via a connected device, e.g., XCsoar, then you can set the buzzer Volume to Low or Off.  (In some devices - e.g., the T1000E and X1 - there is no difference between "loud" and "low".)
 
-Built-in Bluetooth: On the T-Beam, leave Off, unless you want to connect to an external device (e.g., XCsoar, Navigator, Oudie N) via Bluetooth, then choose SPP ("classic" BT) or LE ("low energy").  On the other devices (T-Echo, T1000E...), only BLE is available, and is turned on by default.
+Built-in Bluetooth: On the T-Beam, can leave Off, unless you want to connect to an external device (e.g., XCsoar, Navigator, Oudie N) via Bluetooth, then choose either SPP ("classic" BT) or LE ("low energy").  On the other devices (T-Echo, T1000E, X1...), only BLE is available, and it is turned on by default, as there is no web interface.
 
-NMEA output: this selects the port through which the data is sent out: Off (no data sent out), Serial (via the on-board serial interface, which also appears on the USB port), the auxiliary serial interface (T-Beam only), UDP (WiFi), TCP (another WiFi method), or Bluetooth.
+NMEA output: this selects the port through which the data is sent out: Off (no data sent out), Serial (via the on-board serial interface, which also appears on the USB port), the auxiliary serial interface (T-Beam only), UDP (WiFi), TCP (another WiFi method), or Bluetooth (the default).
 
 NMEA sentences: Data is sent to connected devices via text "sentences" in the NMEA format.  You can turn on or off each of the following types of sentences:  GNSS (position data), Sensors (e.g., barometric sensor, if you attach such to the board), Traffic (traffic data, reported to attached devices in the same format used by FLARM), and (in the advanced settings) External, meaning data arriving from external devices via other ports will be forwarded to this output port (see "data bridging").  Note that from version MB153 some of these settings are not simply on/off, but can control individual sentence subtype.  E.g., enabling GNSS sentences in the basic settings only activates the RMC and GGA sentences.  In the advanced settings (or via editing the settings.txt file) you can enter the value "3" (instead of "1") for this ("nmea_g") setting to also get GSA sentences (which are needed by Skydemon, for example).  Similarly enter "3" in nmea_s to get LK8EX1 sentences in addition to PGRMZ.  Enter "5" (or "7") in nmea_t to include FLARM messaging - see the under-the-hood document.
 
@@ -271,7 +272,7 @@ No track: this is similar to Stealth, but for the purpose of telling ground (OGN
 
 Flight logging: Flight logging is possible on devices with a file system formatted in the SPI flash.  This excludes the Thinknode M3.  You may need to format the "drive" on a PC after connecting with a USB cable.  This setting selects whether to write data to a flight log.  "Airborne" means logging will automatically start on takeoff and stop after landing.  "Traffic" also outputs data about nearby aircraft as LSRFT comments in the flight log file.  The interval, in seconds, between recorded fixes is settable, default is 4 seconds.  The interval between close-traffic reports is 8 seconds.  See the "Flight Logging" section for more details.
 
-IGC encryption key:  This is only shown if SoftRF is set to use the OGNTP protocol. The key is divided into 4 sections, each is 8 hexadecimal digits.  For each section separately, if it's zero, it is shown as "00000000", otherwise as "88888888", masking the true key.  If left as "88888888" then the current key is left intact.  Overwrite with something else to change it.  If set to all zeros then no encryption is done.
+IGC encryption key:  This is only shown if SoftRF is set to use the OGNTP protocol. The key is divided into 4 sections, each is 8 hexadecimal digits.  For each section separately, if it's zero, it is shown as "00000000", otherwise as "88888888", masking the true key.  If left as "88888888" then the current key is left intact.  Overwrite with something else to change it.  If set to all zeros (the default) then no encryption is done.
 
 
 The settings displayed, and adjusted, within the T-Echo or Thinknode M1
@@ -319,11 +320,11 @@ Other settings are not adjustable this way.  Edit the settings.txt file SoftRF c
 
 About the settings file
 
-This fork of SoftRF stores the settings in a text file within the flash memory of the device, instead of an "EEPROM" binary block.  (An exception is the Thinknode M3 which does not have flash memory for a file system, its settings are stored in EEPROM, but in a different format than other versions of SoftRF.)  When SoftRF boots, it reads the existing settings from the file, or, if that fails, from "EEPROM", otherwise the default settings are used.  Check the settings (in the web interface or Vlad's configuration web page) and click "save".  In subsequent bootings, it will get the settings from the file, and ignore the EEPROM, unless the file is invalid or missing.  If the file is invalid it will be automatically deleted. (Check the serial output for which line was invalid.)  It is best to save a copy of the file in your phone or computer.  On the T-Beam click the "download" button in web interface.
+This fork of SoftRF stores the settings in a text file within the flash memory of the device, instead of an "EEPROM" binary block.  (An exception is the Thinknode M3 which does not have flash memory for a file system, its settings are stored in EEPROM, but in a different format than other versions of SoftRF.)  When SoftRF boots, it reads the existing settings from the file, or, if that fails, from "EEPROM", otherwise the default settings are used.  Check the settings (in the web interface or Vlad's configuration web page) and click "save".  In subsequent bootings, it will get the settings from the file, and ignore the EEPROM, unless the file is invalid or missing.  If the file is invalid it will be automatically deleted. (Check the serial output for which line was invalid.)
 
-You can restore the settings file (or an edited version of it) by clicking "upload".  The file must be named "settings.txt" for upload.  Uploading does not change the settings currently in effect, until SoftRF is rebooted.  So, for example, in the web interface you can click "backup" (which copies settings.txt into settingb.txt), then upload an alternative settings.txt file, then click "swap".  It will reboot with the same settings as before - but another "swap" will reboot with the alternative settings.
+It is best to save a copy of the file in your phone or computer.  On the T-Beam you can click the "download" button in web interface.  You can restore the settings file (or an edited version of it) by clicking "upload" in the web interface.  On the other devices (T-Echo, T1000E, X1) simply drag the file into the "drive" window that opens when you connect to a computer via USB.  The file must be named "settings.txt" for upload.  Uploading the file does not change the settings currently in effect, until SoftRF is rebooted.  So, for example, in the web interface you can click "backup" (which copies settings.txt into settingb.txt), then upload an alternative settings.txt file, then click "swap".  It will reboot with the same settings as before - but another "swap" will reboot with the alternative settings.
 
-The settings file is plain text, label,value pairs, one per line.  The labels must be exactly as generated by the software - capitalization matters.  Many of the lines in the settings file have comments added at the end of the line (following "#"), which explain the coding.  That is handy when you are editing the file and want to know what code to enter after the comma.  One can add comments manually, e.g., "band,2  # US/CA".  A "SoftRF,1" line must be included, but otherwise settings can be skipped in the file - any not mentioned in the file are set to their default values.
+The settings file is plain text, label,value pairs, one per line.  The labels must be exactly as generated by the software - capitalization matters.  Many of the lines in the settings file have comments added at the end of the line (following "#"), which explain the coding.  That is handy when you are editing the file and want to know what code to enter after the comma.  One can add comments manually, e.g., "band,2  # US/CA".  A "SoftRF,1" line must be included, but other settings can be skipped in the file - any not mentioned in the file are set to their default values.
 
 Here are the codes used for a few important settings:
 
@@ -331,13 +332,14 @@ protocol (and altprotocol)
 0	none     /* for altprotocol */
 1	OGNTP
 2	PAW      /* PilotAware */
+3	ADS-B    /* receive-only, on devices with an LR2021 radio chip */
 5	FANET    /* Skytraxx */
 6	Legacy   /* Air V6 */
 7	Latest   /* new 2024 Air V7 protocol */
 8	ADS-L
 
 band
-0	AUTO   /* will select the band after a GNSS fix is attained */
+0	AUTO   /* will select EU/US/AU/NZ after a GNSS fix is attained */
 1	EU     /* 868.2 MHz band */
 2	US     /* 915 MHz band */
 3	AU     /* 921 MHz band */
@@ -397,7 +399,7 @@ baud_rate and baudrate2
 bluetooth
 0	off
 1	classic (SPP)   // (T-Beam only)
-2	BLE             // (T-Echo, M1, M3, T1000-E can only use BLE)
+2	BLE             // (T-Echo, M1, M3, T1000-E, X1 can only use BLE)
 3	BLE without "SensBox" - try this if BLE does not work with your device
 
 logflight
@@ -485,7 +487,7 @@ Flight logging on the T-Beam can be done into the volatile RAM memory space (PSR
 
 The logging destination, SD vs. RAM (+ optionally flash), on a T-Beam is determined automatically, by whether an SD file system is "mounted".  The status web page will show a message as appropriate.  If logging is to RAM and/or flash then buttons will appear saying "download current", "List Archived" and "Clear Archive", and if a log is in progress, "Download Current" and "Clear Current".  With an SD card there will be buttons for "Download Latest", "List Files" and "Clear Files".
 
-Flight logging is possible on the nRF52840 devices that have flash memory outside of the nRF52840 itself.  This includes the T-Echo and the T1000-E, but excludes the Thinknode M3 which does not have SPI flash.  You may need to format the "drive" on a PC after connecting with a USB cable.  The flight log files are, by default, not compressed.  The space for flight logs on the T-Echo is limited to about 2 megabytes - which is enough for about 12 hours of flight recording at one fix every second.  If there is not enough free space for 3 hours of logging (at the chosen logging interval), a log will not be started.  So it is best to select "airborne" logging and a less-frequent logging interval, and to download the flight logs and clear that space periodically between flights.  Also, you have to choose whether to use the space mostly for flight logging, or mostly for the optional aircraft database, as explained here:
+Flight logging is possible on the nRF52840 devices that have flash memory outside of the nRF52840 itself.  This includes the T-Echo and the T1000-E and X1, but excludes the Thinknode M3 which does not have SPI flash.  You may need to format the "drive" on a PC after connecting with a USB cable.  The flight log files are, by default, not compressed.  The space for flight logs on the T-Echo is limited to about 2 megabytes - which is enough for about 12 hours of flight recording at one fix every second.  If there is not enough free space for 3 hours of logging (at the chosen logging interval), a log will not be started.  So it is best to select "airborne" logging and a less-frequent logging interval, and to download the flight logs and clear that space periodically between flights.  Also, you have to choose whether to use the space mostly for flight logging, or mostly for the optional aircraft database, as explained here:
     https://github.com/lyusupov/SoftRF/wiki/Badge-Edition.-Aircrafts-database
 Another option in this version of SoftRF is to optionally write the flight logs in a compressed format.  This needs to be enabled by changing the "compflash" setting to "1".  See below on how to de-compress the files.
 
@@ -497,9 +499,9 @@ The simple compression algorithm is designed to make the position ("B") records 
 
 To download the flight log(s) from the T-Beam use the "download" or "list" buttons in the flight logs section of the web page.  Compressed log files on the T-Beam are automatically decompressed when the download links in the file list are clicked.
 
-To download log files from the T-Echo, M1, or T1000-E, connect to a computer via USB, and a files window will open.  Download files by dragging them out of there.  Note that SoftRF on a T-Echo cannot write (flight logs or settings) to the files area while it is connected to a computer.
+To download log files from the T-Echo, M1, T1000-E or X1, connect to a computer via USB, and a files window will open.  Download files by dragging them out of there.  Note that SoftRF on a T-Echo cannot write (flight logs or settings) to the files area while it is connected to a computer.
 
-To download compressed log files from the T-Echo, M1, or T1000-E, there are two options.  One can simply drag the compressed files (with the suffix .IGZ) to a computer, and decompress them there.  A Windows (only) program "igz2igc.exe" to do that is available in the folder https://github.com/moshe-braner/SoftRF/tree/master/software/app - it is a command-line program, but if you drag and drop a .IGZ file onto the program's icon it will be decompressed into a .IGC file of the same name.  The IGC file will be written to the same folder where the IGZ file is, so do not drag and drop a file onto this program directly from the window showing the T-Echo files!  Copy the IGZ file to the computer's hard drive first, then drag and drop this copy onto the program icon.
+To download compressed log files from the T-Echo, M1, T1000-E or X1, there are two options.  One can simply drag the compressed files (with the suffix .IGZ) to a computer, and decompress them there.  A Windows (only) program "igz2igc.exe" to do that is available in the folder https://github.com/moshe-braner/SoftRF/tree/master/software/app - it is a command-line program, but if you drag and drop a .IGZ file onto the program's icon it will be decompressed into a .IGC file of the same name.  The IGC file will be written to the same folder where the IGZ file is, so do not drag and drop a file onto this program directly from the window showing the T-Echo files!  Copy the IGZ file to the computer's hard drive first, then drag and drop this copy onto the program icon.
 
 The other option for downloading compressed log files from the T-Echo is to have SoftRF decompress them.  Follow these steps:
 * connect the T-Echo to a computer (or phone with files manager app) so a files window opens up.
@@ -547,16 +549,13 @@ On the second serial port only, can invert the logic.  The voltage level is TTL,
 
 Connecting an ADS-B receiver
 
-SoftRF can accept traffic data from an external device (typically an ADS-B receiver) in GDL90 format, and integrate it into its internal table of tracked traffic.  In practice the input port can only be serial, WiFi/UDP, or WiFi/TCP.  Not Bluetooth, because both SoftRF and the ADS-B receiver probably expect a phone on the other end of the BT connection, and choose the master/slave role for that, thus they won't connect to each other.  Only GDL90 other-ship traffic messages are processed, all other message types are ignored.  Traffic more than 15 nm away or more than 2000 meters above or below is ignored.  NMEA messages are not sent to the GDL90-input source.
+In devices where the on-board radio module is an LR2021 (Seeed X1, and possibly a future version of the T-Beam), it can receive ADS-B signals directly, although it needs to time-slice between that and listening to other protocols.
 
-Alternatively, from version MB130, on a T-Beam v1.x, SoftRF can use a hardwired GNS5892R ADS-B receiver module, which is small enough to fit inside the same case as a T-Beam.  See wiring diagram here (on T-Beam v0.7 use "VP" rather than "VN"):
-https://github.com/moshe-braner/SoftRF/blob/master/software/firmware/documentation/GNS5892_wiring.jpg
-Photos of one actual installation:
-https://github.com/moshe-braner/SoftRF/blob/master/software/firmware/documentation/GNS5892_T_Beam_1_.jpg
-https://github.com/moshe-braner/SoftRF/blob/master/software/firmware/documentation/GNS5892_T_Beam_2_.jpg
-The antenna can be a vertical wire, about 65 mm long.  Or can install a short coaxial cable from the module to an added jack on the case (e.g., SMA, see the photos) to which one can then connect a short whip antenna, either tuned to 1090 MHz or even one that is designed for a different frequency in the 800-1200 MHz range.  The ADS-B signals are transmitted by transponders at high power, about 1000 times stronger than FLARM signals, thus are easy to receive at the intended range even with a poor antenna. (Anything more than 15 nautical miles away - or more than 2000 meters higher - is ignored by the software.)  When installed, the GNS5892 takes up the auxilliary serial port, making it unavailable for any other use.  The auxilliary serial port will appear as "disabled" in its baud-rate setting, but will actually be active at 921600 baud - keep those wires short.
+Alternatively, on a T-Beam, SoftRF can use a hardwired ADS-B receiver module, which is small enough to fit inside the same case as a T-Beam.  See the "under the hood" document for connection details.
 
-Note: ADS-B traffic data output is for situational awareness.  Collision alarms are not generated for TIS-B traffic (due to imprecise location), and the vector (rather than the "latest") algorithm is used to predict collisions with ADS-R traffic (due to time delays).
+Or, SoftRF can accept traffic data from an external device (typically an ADS-B receiver) in GDL90 format, and integrate it into its internal table of tracked traffic.  In practice the input port can only be serial, WiFi/UDP, or WiFi/TCP.  Not Bluetooth, because both SoftRF and the ADS-B receiver probably expect a phone on the other end of the BT connection, and choose the master/slave role for that, thus they won't connect to each other.  Only GDL90 other-ship traffic messages are processed, all other message types are ignored.  Traffic more than 15 nm away or more than 2000 meters above or below is ignored.  NMEA messages are not sent to the GDL90-input source.
+
+Note: ADS-B traffic data is for situational awareness only.  Collision alarms are not generated for TIS-B traffic (due to imprecise location), and the vector (rather than the "latest") algorithm is used to predict collisions with ADS-R traffic (due to time delays).
 
 
 Connecting to XCvario
@@ -620,7 +619,7 @@ If this firmware update method fails (and it always fails if starting from the "
 See similar instructions with screen shots here: https://github.com/lyusupov/SoftRF/wiki/Firmware-update-%28Web-method%29#esp32
 
 
-Updating the firmware on the T-Echo, M1, M3 or T1000-E
+Updating the firmware on the T-Echo, M1, M3, T1000-E or X1
 
 These devices include a "bootloader" which makes it easy to update the firmware:
 * Download an appropriate version of SoftRF firmware, from here:
@@ -632,10 +631,13 @@ https://github.com/moshe-braner/SoftRF/tree/master/software/firmware/binaries/nR
     - on the M3, press and hold the button for close to 20 seconds
     - on the T1000-E, flip the magnetic USB connector twice while holding the button pressed
          (see short video here: https://github.com/lyusupov/SoftRF/wiki/Card-Edition.-Quick-start )
-    - or, for any of these devices, connect from https://skysignals.app/mysoftrf/ and click "update firmware"
-    - or, on any device, from a terminal program, send it the NMEA sentence $PSRFC,DFU*2F
+    - on the X1, quickly connect the USB cable twice while holding the button pressed
+         (see short video here: https://github.com/lyusupov/SoftRF/wiki/Card-Edition-Mark-III.-Quick-start )
+    - or, for any of these devices, connect from https://skysignals.app/mysoftrf/update.html
+    - or, on any device, from a terminal program connected via USB or Bluetooth, send it the NMEA sentence
+         $PSRFC,DFU*2F
     (the last 2 methods are available only after SoftRF version MB202+ is already installed)
-* A virtual mass storage device labeled TECHOBOOT, T1000-E or ThinknodeM1/3 will then appear in your computer.
+* A virtual mass storage device labeled TECHOBOOT, T1000-E, X1 or ThinknodeM1/3 will then appear in your computer.
 * Drag the .uf2 firmware file and drop it into the window showing the virtual drive contents.
 * Wait until the file transfer is complete, it takes about 30 seconds.  The window will disappear and the device will normally reboot itself.
 

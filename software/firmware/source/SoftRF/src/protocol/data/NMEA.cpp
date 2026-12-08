@@ -21,14 +21,14 @@
 
 #include <TimeLib.h>
 
+#include "../../system/SoC.h"
+// which does #include "../../SoftRF.h"
 #include "NMEA.h"
 #include "FNF.h"
 #include "GDL90.h"
 #include "../radio/ES1090.h"
 #include "../../driver/GNSS.h"
 #include "../../driver/RF.h"
-#include "../../system/SoC.h"
-// which does #include "../../SoftRF.h"
 #include "../../system/Time.h"
 #include "../../driver/WiFi.h"
 #include "../../driver/Settings.h"
@@ -233,7 +233,7 @@ TinyGPSCustom C_NMEA_traffic;
 TinyGPSCustom C_NMEA_sensors;
 TinyGPSCustom C_NMEA_Output;
 TinyGPSCustom C_GDL90_Output;
-TinyGPSCustom C_D1090_Output;
+TinyGPSCustom C_D1090_Input;
 TinyGPSCustom C_Stealth;
 TinyGPSCustom C_noTrack;
 TinyGPSCustom C_PowerSave; /* 19 */
@@ -265,9 +265,9 @@ TinyGPSCustom D_voice;
 TinyGPSCustom D_strobe;
 
 TinyGPSCustom F_Version;   /* 1 */
-TinyGPSCustom F_rx1090;
-TinyGPSCustom F_rx1090x;
-TinyGPSCustom F_mode_s;
+TinyGPSCustom F_rx2_type;
+TinyGPSCustom F_gain1090;
+TinyGPSCustom F_set1090;
 TinyGPSCustom F_gdl90_in;
 TinyGPSCustom F_gnss_pins;
 TinyGPSCustom F_ppswire;
@@ -373,13 +373,13 @@ void NMEA_PFLAV(bool nowait)
           return;
   }
   uint32_t timebits = (((uint32_t) OurTime) & 0x60);
-  if (nowait || timebits == 0x20) {
+  if (nowait || timebits == 0x20) {             // once in 2 minutes (128 seconds)
     uint32_t pps = SoC->get_PPS_TimeMarker();
     snprintf_P(NMEABuffer, sizeof(NMEABuffer), PSTR("$PFLAE,A,0,0%s*"),
         (pps > 0 && millis()-pps < 2000)? ",PPS received" : "");
     NMEAOutC(NMEA_T_PFLAA);
   }
-  if (nowait || timebits == 0x60) {
+  if (nowait || timebits == 0x60) {             // alternating minutes
     snprintf_P(NMEABuffer, sizeof(NMEABuffer), PSTR("$PFLAV,A,2.4,7.43,%s-%s*"),
                  SOFTRF_IDENT, SOFTRF_FIRMWARE_VERSION);  // our version in obstacle db text field
     NMEAOutC(NMEA_T_PFLAA);
@@ -390,7 +390,7 @@ void NMEA_PFLAV(bool nowait)
 static bool is_a_prime_mk2 = false;
 static unsigned int UDP_NMEA_Output_Port = NMEA_UDP_PORT;
 bool has_serial2 = false;
-bool rx1090found = false;
+uint8_t rx1090found = 0;
 
 void NMEA_PFLAJ()
 {
@@ -520,7 +520,7 @@ void NMEA_setup()
     // use Serial2 as an auxillary port for data bridging (or ADS-B data input)
     uint32_t Serial2Baud = baudrates[settings->baudrate2];
     size_t Serial2BufSize = SerialBufSize;
-    if (settings->rx1090 == ADSB_RX_GNS5892) {
+    if (settings->rx2_type == ADSB_RX_GNS5892) {
         Serial2Baud = GNS5892_BAUDRATE;
         Serial2BufSize = GNS5892_INPUT_BUF_SIZE;
         Serial.println(F("Using Serial2 for ADS-B module"));
@@ -535,8 +535,8 @@ void NMEA_setup()
         if (hw_info.revision < 8)
             rx_pin = Serial0AltRxPin;    // VP
         const char *label = "Aux Serial";
-        if (settings->rx1090)
-            label = "ADS-B Module";
+        if (settings->rx2_type == ADSB_RX_GNS5892)
+            label = "GNS5892 Module";
         if (ESP32_pin_reserved(rx_pin, false, label) == false
          && ESP32_pin_reserved(Serial2TxPin, false, label) == false) {
             Serial2.begin(Serial2Baud, SERIAL_8N1, rx_pin, Serial2TxPin, settings->invert2);
@@ -575,7 +575,7 @@ void NMEA_setup()
   C_NMEA_sensors.begin (gnss, psrf_c, term_num++);
   C_NMEA_Output.begin  (gnss, psrf_c, term_num++);
   C_GDL90_Output.begin (gnss, psrf_c, term_num++);
-  C_D1090_Output.begin (gnss, psrf_c, term_num++);
+  C_D1090_Input.begin  (gnss, psrf_c, term_num++);
   C_Stealth.begin      (gnss, psrf_c, term_num++);
   C_noTrack.begin      (gnss, psrf_c, term_num++);
   C_PowerSave.begin    (gnss, psrf_c, term_num  ); /* 19 */
@@ -611,9 +611,9 @@ void NMEA_setup()
   const char *psrf_f = "PSRFF";
   term_num = 1;
   F_Version.begin       (gnss, psrf_f, term_num++); /* 1 */
-  F_rx1090.begin        (gnss, psrf_f, term_num++);
-  F_rx1090x.begin       (gnss, psrf_f, term_num++);
-  F_mode_s.begin        (gnss, psrf_f, term_num++);
+  F_rx2_type.begin      (gnss, psrf_f, term_num++);
+  F_gain1090.begin      (gnss, psrf_f, term_num++);
+  F_set1090.begin      (gnss, psrf_f, term_num++);
   F_gdl90_in.begin      (gnss, psrf_f, term_num++);
   F_gnss_pins.begin     (gnss, psrf_f, term_num++);
   F_ppswire.begin       (gnss, psrf_f, term_num++);
@@ -675,6 +675,7 @@ void NMEA_setup()
 #if defined(NMEA_TCP_SERVICE)
   if (settings->nmea_out  == DEST_TCP
    || settings->nmea_out2 == DEST_TCP
+   || settings->d1090_in  == DEST_TCP
    || settings->gdl90_in  == DEST_TCP
    || settings->gdl90     == DEST_TCP) {
     // note: no TCP input possible unless TCP output destination is active
@@ -731,6 +732,9 @@ if (NMEA_Source != DEST_NONE) {     // only external sources
     return;                             // NMEA_Source = DEST_NONE for internal NMEA
 
   if (dest == settings->gdl90_in)   // do not send NMEA to GDL90 source
+    return;
+
+  if (dest == settings->d1090_in)   // do not send NMEA to Dump1090 source
     return;
 
   // after special (config reply) messages, pause other messages
@@ -810,6 +814,10 @@ if (NMEA_Source != DEST_NONE) {     // only external sources
           SoC->USB_ops->write((const byte *) "\r\n", 2);
         if ( pause && (nl || (size > 2 && buf[size-1]=='\n')))
           SoC->USB_ops->flushTXD();
+      } else {
+        Serial.write(buf, size);
+        if (nl)
+          Serial.write((const byte *) "\r\n",2);
       }
     }
     break;
@@ -1107,6 +1115,9 @@ void NMEA_loop()
      */
 
     bool gdl90 = false;
+#if defined(ENABLE_D1090_INPUT)
+    bool d1090 = false;
+#endif
 
     if ((settings->debug_flags & DEBUG_SIMULATE) == 0
 #if defined(ESP32)
@@ -1120,19 +1131,30 @@ void NMEA_loop()
 #if defined(ARDUINO_ARCH_NRF52)
       static char usb_buf[128+3];
       static int usb_n = 0;
+      static void (*usb_bridge_buf)(char c, char* buf, int& n) = NULL;
       if (SoC->USB_ops) {
-        gdl90 = (settings->gdl90_in == DEST_USB);
-        while (SoC->USB_ops->available() > 0) {   // may mirror UART?
-            int c = SoC->USB_ops->read();
-            //if (settings->nmea_out == DEST_UART || settings->nmea_out2 == DEST_UART)
-            //    continue;
-            NMEA_Source = DEST_USB;
-//#if defined(ESP32)
-//            if (gdl90)
-//                GDL90_bridge_buf(c, usb_buf, usb_n);
-//            else
-//#endif
-                NMEA_bridge_buf(c, usb_buf, usb_n);
+        if (SoC->USB_ops->available() > 0) {
+          if (usb_bridge_buf == NULL) {
+            if (settings->gdl90_in == DEST_USB)
+                usb_bridge_buf = GDL90_bridge_buf;
+#if defined(ENABLE_D1090_INPUT)
+            else if (settings->d1090_in == DEST_USB)
+                usb_bridge_buf = D1090_bridge_buf;
+#endif
+            else
+                usb_bridge_buf = NMEA_bridge_buf;
+          }
+          NMEA_Source = DEST_USB;
+          while (SoC->USB_ops->available() > 0) {   // may mirror UART?
+              int c = SoC->USB_ops->read();
+              //if (settings->nmea_out == DEST_UART || settings->nmea_out2 == DEST_UART)
+              //    continue;
+              usb_bridge_buf(c, usb_buf, usb_n);
+          }
+          if (NMEA_bridge_sent) {
+              yield();
+              return;           // check wireless inputs next time around
+          }
         }
       }
 #endif
@@ -1140,16 +1162,27 @@ void NMEA_loop()
 #if ! defined(ARDUINO_ARCH_NRF52)
       static char uart_buf[128+3];
       static int uart_n = 0;
-      gdl90 = (settings->gdl90_in == DEST_UART);
-      while (Serial.available() > 0) {
-          NMEA_Source = DEST_UART;
-          int c = Serial.read();
-#if defined(ESP32)
-          if (gdl90)
-              GDL90_bridge_buf(c, uart_buf, uart_n);
-          else
+      static void (*uart_bridge_buf)(char c, char* buf, int& n) = NULL;
+      if (Serial.available() > 0) {
+        if (uart_bridge_buf == NULL) {
+          if (settings->gdl90_in == DEST_UART)
+              uart_bridge_buf = GDL90_bridge_buf;
+#if defined(ENABLE_D1090_INPUT)
+          else if (settings->d1090_in == DEST_UART)
+              uart_bridge_buf = D1090_bridge_buf;
 #endif
-              NMEA_bridge_buf(c, uart_buf, uart_n);
+          else
+              uart_bridge_buf = NMEA_bridge_buf;
+        }
+        NMEA_Source = DEST_UART;
+        while (Serial.available() > 0) {
+            int c = Serial.read();
+            uart_bridge_buf(c, uart_buf, uart_n);
+        }
+        if (NMEA_bridge_sent) {
+            yield();
+            return;           // check wireless inputs next time around
+        }
       }
 #endif
 
@@ -1160,25 +1193,32 @@ void NMEA_loop()
 
     static char uart2_buf[128+3];
     static int uart2_n = 0;
+    static void (*uart2_bridge_buf)(char c, char* buf, int& n) = NULL;
     if (has_serial2) {
-        if (settings->rx1090 == ADSB_RX_GNS5892) {
-            // Serial2 is dedicated to the ADS-B receiver module
-            gns5892_loop();
-        } else {
-            gdl90 = (settings->gdl90_in == DEST_UART2);
-            while (Serial2.available() > 0) {
-                NMEA_Source = DEST_UART2;
-                int c = Serial2.read();
-                if (gdl90)
-                    GDL90_bridge_buf(c, uart2_buf, uart2_n);
-                else
-                    NMEA_bridge_buf(c, uart2_buf, uart2_n);
-            }
-        }
-        if (NMEA_bridge_sent) {  // also set by GDL90_bridge_buf() or gns5892_loop()
-            yield();
-            return;           // check wireless inputs next time around
-        }
+      if (settings->rx2_type == ADSB_RX_GNS5892) {
+          // if Serial2 is dedicated to the ADS-B receiver module
+          gns5892_loop();
+      } else if (Serial2.available() > 0) {
+          if (uart2_bridge_buf == NULL) {
+            if (settings->gdl90_in == DEST_UART2)
+                uart2_bridge_buf = GDL90_bridge_buf;
+#if defined(ENABLE_D1090_INPUT)
+            else if (settings->d1090_in == DEST_UART2)
+                uart2_bridge_buf = D1090_bridge_buf;
+#endif
+            else
+                uart2_bridge_buf = NMEA_bridge_buf;
+          }
+          NMEA_Source = DEST_UART2;
+          while (Serial2.available() > 0) {
+              int c = Serial2.read();
+              uart2_bridge_buf(c, uart2_buf, uart2_n);
+          }
+          if (NMEA_bridge_sent) {  // also set by GDL90_bridge_buf() or gns5892_loop()
+              yield();
+              return;           // check wireless inputs next time around
+          }
+      }
     }
 
   }  // end if (is_a_prime_mk2)
@@ -1190,10 +1230,20 @@ void NMEA_loop()
     static char bt_buf[128+3];
 #endif
     static int bt_n = 0;
-    if (SoC->Bluetooth_ops) {
-      gdl90 = (settings->gdl90_in == DEST_BLUETOOTH);
-      while (BTactive && SoC->Bluetooth_ops->available() > 0) {
-          NMEA_Source = DEST_BLUETOOTH;
+    static void (*bt_bridge_buf)(char c, char* buf, int& n) = NULL;
+    if (SoC->Bluetooth_ops && BTactive && SoC->Bluetooth_ops->available() > 0) {
+        if (bt_bridge_buf == NULL) {
+          if (settings->gdl90_in == DEST_BLUETOOTH)
+              bt_bridge_buf = GDL90_bridge_buf;
+#if defined(ENABLE_D1090_INPUT)
+          else if (settings->d1090_in == DEST_BLUETOOTH)
+              bt_bridge_buf = D1090_bridge_buf;
+#endif
+          else
+              bt_bridge_buf = NMEA_bridge_buf;
+        }
+        NMEA_Source = DEST_BLUETOOTH;
+        while (SoC->Bluetooth_ops->available() > 0) {
           int c = SoC->Bluetooth_ops->read();
           if ((settings->debug_flags & DEBUG_BLUETOOTH) && c >= 0) {
               static bool ble_rx_tracing = false;
@@ -1210,36 +1260,44 @@ void NMEA_loop()
                   Serial.write((char)'.');
               }
           }
-#if defined(ESP32)
-          if (gdl90)
-              GDL90_bridge_buf(c, bt_buf, bt_n);
-          else
-#endif
-              NMEA_bridge_buf(c, bt_buf, bt_n);
+          bt_bridge_buf(c, bt_buf, bt_n);
       }
-    }
-
-    if (NMEA_bridge_sent) {
-        yield();
-        return;     // probably not using other wireless, but in any case postpone
+      if (NMEA_bridge_sent) {
+          yield();
+          return;     // probably not using other wireless, but in any case postpone
+      }
     }
 
 #if defined(ESP32)
 
     static char udp_buf[128+3];
     static int udp_n = 0;
-    while (udp_is_ready) {
-      gdl90 = (settings->gdl90_in == DEST_UDP);
+    static void (*udp_bridge_buf)(char c, char* buf, int& n) = NULL;
+    if (udp_is_ready) {
       size_t size = WiFi_Receive_UDP((uint8_t *) UDPpacketBuffer, sizeof(UDPpacketBuffer));
-      if (size <= 0)
-          break;
-      NMEA_Source = DEST_UDP;
-      for (size_t i=0; i < size; i++) {
-          char c = UDPpacketBuffer[i];
-          if (gdl90)
-              GDL90_bridge_buf(c, udp_buf, udp_n);
+      if (size > 0) {
+        if (udp_bridge_buf == NULL) {
+          if (settings->gdl90_in == DEST_UDP)
+              udp_bridge_buf = GDL90_bridge_buf;
+#if defined(ENABLE_D1090_INPUT)
+          else if (settings->d1090_in == DEST_UDP)
+              udp_bridge_buf = D1090_bridge_buf;
+#endif
           else
-              NMEA_bridge_buf(c, udp_buf, udp_n);
+              udp_bridge_buf = NMEA_bridge_buf;
+        }
+        NMEA_Source = DEST_UDP;
+        while (size > 0) {
+          for (size_t i=0; i < size; i++) {
+              char c = UDPpacketBuffer[i];
+              udp_bridge_buf(c, udp_buf, udp_n);
+          }
+          size = WiFi_Receive_UDP((uint8_t *) UDPpacketBuffer, sizeof(UDPpacketBuffer));
+        }
+        if (NMEA_bridge_sent) {
+            yield();
+            return;
+        }
       }
     }
 
@@ -1247,9 +1305,18 @@ void NMEA_loop()
     static char tcpinbuf[128];
     static char tcpoutbuf[MAX_NMEATCP_CLIENTS][128+3];
     static int tcp_n[MAX_NMEATCP_CLIENTS] = {0};
-//  static bool tcp_n_init = false;
+    static void (*tcp_bridge_buf)(char c, char* buf, int& n) = NULL;
     if (TCP_active) {
-      gdl90 = (settings->gdl90_in == DEST_TCP);
+      if (tcp_bridge_buf == NULL) {
+        if (settings->gdl90_in == DEST_TCP)
+            tcp_bridge_buf = GDL90_bridge_buf;
+#if defined(ENABLE_D1090_INPUT)
+        else if (settings->d1090_in == DEST_TCP)
+            tcp_bridge_buf = D1090_bridge_buf;
+#endif
+        else
+            tcp_bridge_buf = NMEA_bridge_buf;
+      }
       if (settings->tcpmode == TCP_MODE_CLIENT) {
         while (1) {
           int n = WiFi_receive_TCP(tcpinbuf, 128);
@@ -1257,10 +1324,7 @@ void NMEA_loop()
               break;
           NMEA_Source = DEST_TCP;
           for (int i=0; i<n; i++) {
-               if (gdl90)
-                   GDL90_bridge_buf(tcpinbuf[i], tcpoutbuf[0], tcp_n[0]);
-               else
-                   NMEA_bridge_buf(tcpinbuf[i], tcpoutbuf[0], tcp_n[0]);
+              tcp_bridge_buf(tcpinbuf[i], tcpoutbuf[0], tcp_n[0]);
           }
         }
       }
@@ -1270,29 +1334,22 @@ void NMEA_loop()
         // Note: same NMEA_Source for all clients, won't forward from one to another
         for (int i = 0; i < MAX_NMEATCP_CLIENTS; i++) {
           if (NmeaTCP[i].client && NmeaTCP[i].client.connected()) {
-//            if (! tcp_n_init)
-//              tcp_n[i] = 0;
             while (NmeaTCP[i].client.available()) {
                 NMEA_Source = DEST_TCP;
                 int c = NmeaTCP[i].client.read();
-                if (gdl90)
-                    GDL90_bridge_buf(c, tcpoutbuf[i], tcp_n[i]);
-                else
-                    NMEA_bridge_buf(c, tcpoutbuf[i], tcp_n[i]);
+                tcp_bridge_buf(c, tcpoutbuf[i], tcp_n[i]);
             }
           }
         }
-//        tcp_n_init = true; 
+      }
+      if (NMEA_bridge_sent) {
+          yield();
+          return;           // process sensors next time around
       }
     }
 #endif
 
 #endif // ESP32
-
-    if (NMEA_bridge_sent) {
-        yield();
-        return;           // process sensors next time around
-    }
 
   NMEA_Source = DEST_NONE;  // for all internal messages sent below
 
@@ -1638,8 +1695,9 @@ void NMEA_Export()
 
          const char *prefix;
          if (fop->tx_type > TX_TYPE_ADSB) {
-           bool landed_out = (fop->aircraft_type == AIRCRAFT_TYPE_UNKNOWN
-                              && fop->airborne == 0 && fop->protocol == RF_PROTOCOL_LATEST);
+           bool landed_out = (fop->airborne == 0
+                &&   ((fop->protocol == RF_PROTOCOL_LATEST && fop->aircraft_type == AIRCRAFT_TYPE_UNKNOWN)
+                   || (fop->protocol == RF_PROTOCOL_FANET && fop->aircraft_type > 32)));
            if (landed_out)
              prefix = "LND";
            else
@@ -1797,7 +1855,8 @@ void NMEA_Export()
               (callsign?       "" : "_"),
               (callsign? (const uint8_t *) callsign : (const uint8_t *) actype_label),
               type_status,
-              fop->latitude, fop->longitude, fop->altitude,
+              fop->latitude, fop->longitude,
+              fop->altitude - ThisAircraft.geoid_separation,   // MSL
               climb_ms, speed_kmh, fop->course);
             NMEAOutC(NMEA_T_FNNGB);
 
@@ -2058,8 +2117,8 @@ void NMEA_GGA()
 
 #include "../../driver/Buzzer.h"
 #include "../../driver/LED.h"
-#include "GDL90.h"
-#include "D1090.h"
+//#include "GDL90.h"
+//#include "ES1090.h"
 
 //#if !defined(SERIAL_FLUSH)
 //#define SERIAL_FLUSH()       Serial.flush()
@@ -2184,13 +2243,9 @@ void NMEA_Process_SRF_SKV_Sentences()
       if (strncmp(C_Version.value(), "LST", 3) == 0) {             // $PSRFC,LST*33
           // reply in the same format as the settings file, but EXCLUDING comments
           delay(20);
-#if defined(ESP32)
-          snprintf(CONFBuffer, sizeof(CONFBuffer), "SoftRF,%s,ESP32\r\n", SOFTRF_FIRMWARE_VERSION);
-#elif defined(ARDUINO_ARCH_NRF52)
-          snprintf(CONFBuffer, sizeof(CONFBuffer), "SoftRF,%s,nRF52\r\n", SOFTRF_FIRMWARE_VERSION);
-#else
-          snprintf(CONFBuffer, sizeof(CONFBuffer), "SoftRF,%s,?????\r\n", SOFTRF_FIRMWARE_VERSION);
-#endif
+          snprintf(CONFBuffer, sizeof(CONFBuffer), "SoftRF,%s\r\n", SOFTRF_FIRMWARE_VERSION);
+          nmea_cfg_reply(false);
+          snprintf(CONFBuffer, sizeof(CONFBuffer), "board,%s/%s\r\n", SoC->name, hw_info.device_name);
           nmea_cfg_reply(false);
           for (int i=STG_MODE; i<STG_END; i++) {
              if (hidden_setting(i))
@@ -2296,7 +2351,7 @@ void NMEA_Process_SRF_SKV_Sentences()
             settings->txpower,  settings->volume,    settings->pointer,
             settings->nmea_g,   settings->nmea_p,    settings->nmea_t,
             settings->nmea_s,   settings->nmea_out,  settings->gdl90,
-            settings->d1090,    settings->stealth,   settings->no_track,
+            settings->d1090_in, settings->stealth,   settings->no_track,
             settings->power_save );
 
           nmea_cfg_reply();
@@ -2319,7 +2374,7 @@ void NMEA_Process_SRF_SKV_Sentences()
           tryupdate(C_NMEA_sensors, STG_NMEA_S);
           tryupdate(C_NMEA_Output, STG_NMEA_OUT);
           tryupdate(C_GDL90_Output, STG_GDL90);
-          tryupdate(C_D1090_Output, STG_D1090);
+          tryupdate(C_D1090_Input, STG_D1090_IN);
           tryupdate(C_Stealth, STG_STEALTH);
           tryupdate(C_noTrack, STG_NO_TRACK);
           tryupdate(C_PowerSave, STG_POWER_SAVE);
@@ -2397,8 +2452,8 @@ void NMEA_Process_SRF_SKV_Sentences()
         //char psrff_buf[MAX_PSRFF_LEN];
         snprintf_P(CONFBuffer, sizeof(CONFBuffer),
           PSTR("$PSRFF,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d*"),
-          PSRFX_VERSION,         settings->rx1090,      settings->rx1090x,
-          settings->mode_s,      settings->gdl90_in,    settings->gnss_pins,
+          PSRFX_VERSION,         settings->rx2_type,    settings->gain1090,
+          settings->set1090,     settings->gdl90_in,    settings->gnss_pins,
           settings->ppswire,     settings->logalarms,   settings->sd_card,
           settings->logflight,   settings->loginterval, settings->alt_udp,
           settings->tcpmode,     settings->tcpport,     settings->geoid,
@@ -2410,22 +2465,24 @@ void NMEA_Process_SRF_SKV_Sentences()
           cfg_is_updated = false;
 
           tryupdate(F_gdl90_in, STG_GDL90_IN);
+#if defined(ESP32)
           tryupdate(F_alt_udp, STG_ALT_UDP);
           tryupdate(F_tcpmode, STG_TCPMODE);
           tryupdate(F_tcpport, STG_TCPPORT);
+#endif
           tryupdate(F_geoid, STG_GEOID);
           tryupdate(F_freq_corr, STG_RFC);
           tryupdate(F_logflight, STG_LOGFLIGHT);
           tryupdate(F_loginterval, STG_LOGINTERVAL);
           tryupdate(F_logalarms, STG_ALARMLOG);
 #if defined(ESP32)
-          tryupdate(F_rx1090, STG_RX1090);
-          tryupdate(F_rx1090x, STG_RX1090X);
-          tryupdate(F_mode_s, STG_MODE_S);
+          tryupdate(F_rx2_type, STG_RX2_TYPE);
           tryupdate(F_gnss_pins, STG_GNSS_PINS);
           tryupdate(F_ppswire, STG_PPSWIRE);
           tryupdate(F_sd_card, STG_SD_CARD);
 #endif
+          tryupdate(F_gain1090, STG_GAIN1090);
+          tryupdate(F_set1090, STG_SET1090);
           if (cfg_is_updated && atoi(F_Version.value()))
               nmea_cfg_restart(true);
           else
@@ -2460,7 +2517,7 @@ void NMEA_Process_SRF_SKV_Sentences()
 
     } else if (isdecdigit(&version)) {
 
-      int i = STG_VERSION;
+      int i = STG_END;
       if (label[0] != '\0')
           i = find_setting(label);
       if (i == STG_END) {
@@ -2489,6 +2546,10 @@ void NMEA_Process_SRF_SKV_Sentences()
             else if (stgdesc[i].type == STG_INT1)
                 cfg_is_updated = (*((int8_t *)(stgdesc[i].value)) != atoi(value));
             if (cfg_is_updated) {
+Serial.print("\r\nupdating ");
+Serial.print(label);
+Serial.print(" to ");
+Serial.println(value);
                 loaded = load_setting(i, value);
                 if (loaded)
                     any_change = true;
@@ -2532,7 +2593,7 @@ void NMEA_Process_SRF_SKV_Sentences()
           nmea_cfg_reply();
           // put custom code here for debugging, for example:
 #if defined(ESP32)
-          if (settings->rx1090)
+          if (settings->rx2_type == ADSB_RX_GNS5892)
               show_zone_stats();
 #endif
       } else {

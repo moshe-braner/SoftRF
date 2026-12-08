@@ -16,14 +16,10 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "../../system/SoC.h"
+
 #if !defined(EXCLUDE_D1090)
 
-#include <math.h>
-
-#include <adsb_encoder.h>
-#include <TimeLib.h>
-
-#include "../../system/SoC.h"
 #include "../../system/Time.h"
 #include "NMEA.h"
 #include "D1090.h"
@@ -32,6 +28,10 @@
 #include "GDL90.h"
 #include "../../driver/Settings.h"
 #include "../../TrafficHelper.h"
+
+#include <math.h>
+#include <adsb_encoder.h>
+#include <TimeLib.h>
 
 #define ADDR_TO_HEX_STR(s, c) (s += ((c) < 0x10 ? "0" : "") + String((c), HEX))
 

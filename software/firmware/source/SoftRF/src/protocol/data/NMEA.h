@@ -85,7 +85,7 @@ char *filter_printable(const unsigned char *source, size_t size, char *dest=NULL
 extern uint8_t NMEA_Source;
 extern char GPGGA_Copy[NMEA_BUFFER_SIZE];
 extern bool has_serial2;
-extern bool rx1090found;
+extern uint8_t rx1090found;
 extern bool NMEA_bridge_sent;
 
 #if defined(USE_NMEA_CFG)

@@ -27,12 +27,13 @@
 #define ALARM_TONE_HZ_LOW        2700
 #define ALARM_TONE_HZ_IMPORTANT  3000
 #define ALARM_TONE_HZ_URGENT     3300
-#else
-// changed frequencies to fit T1000E repsonse
-#define ALARM_TONE_HZ_LOW        2300
-#define ALARM_TONE_HZ_IMPORTANT  2500
-#define ALARM_TONE_HZ_URGENT     2700
+#else  // nRF52
+// changed frequencies to fit X1 and T1000E acoustical repsonse
+#define ALARM_TONE_HZ_LOW        (hw_info.model == SOFTRF_MODEL_CARD_MK3?  860 : 2300)
+#define ALARM_TONE_HZ_IMPORTANT  (hw_info.model == SOFTRF_MODEL_CARD_MK3? 1160 : 2500)
+#define ALARM_TONE_HZ_URGENT     (hw_info.model == SOFTRF_MODEL_CARD_MK3? 1340 : 2700)
 #endif
+
 #define ALARM_BEEPS_LOW        1
 #define ALARM_BEEPS_IMPORTANT  2
 #define ALARM_BEEPS_URGENT     5

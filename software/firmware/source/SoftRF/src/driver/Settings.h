@@ -106,8 +106,13 @@ enum
 {
     ADSB_RX_NONE = 0,
     ADSB_RX_GNS5892 = 1,
-    ADSB_RX_2,
-    ADSB_RX_3
+    ADSB_RX_LR2021_HSPI_4_VN  = 2,     // CS, IRQ, BUSY, RST
+    ADSB_RX_LR2021_HSPI_14_15 = 3,
+    ADSB_RX_LR2021_HSPI_4_14  = 4,
+    ADSB_RX_LR2021_4_VN_25_0  = 5,
+    ADSB_RX_LR2021_4_VN_25_13 = 6,
+    ADSB_RX_LR2021_2_15_14_13 = 7,
+    ADSB_RX_LR2021_2_13_25_0  = 8
 };
 
 enum
@@ -196,8 +201,7 @@ enum stgidx {
     STG_ALARM,
     STG_HRANGE,
     STG_VRANGE,
-    STG_OLD_TXPWR,    // obsolete
-    STG_TXPOWER,      // new coding
+    STG_TXPOWER,
     STG_VOLUME,
     STG_POINTER,
 //#if defined(ESP32)
@@ -234,12 +238,17 @@ enum stgidx {
     STG_RX1090,
     STG_RX1090X,
     STG_MODE_S,
+    STG_RX2_TYPE,
+    //STG_RX2_SET1,
+    //STG_RX2_SET2,
+    STG_GAIN1090,
+    STG_SET1090,
     STG_HRANGE1090,
     STG_VRANGE1090,
     STG_GDL90_IN,
 //#endif
     STG_GDL90,
-    STG_D1090,
+    STG_D1090_IN,
     STG_RELAY,
     STG_EXPIRE,
     STG_PFLAA_CS,
@@ -248,6 +257,7 @@ enum stgidx {
     STG_POWER_SAVE,
     STG_POWER_EXT,
     STG_RFC,
+    STG_RFE,
     STG_ALARMLOG,
 //#if defined(ESP32)
     STG_LOG_NMEA,
@@ -346,12 +356,13 @@ typedef struct Settings {
     bool     stealth;
     bool     no_track;
     uint8_t  gdl90;         // output destination
-    uint8_t  d1090;
+    uint8_t  d1090_in;      // used to be for output, now for input (only)
     //uint8_t  json;
     uint8_t  gn_to_gp;
     int8_t   geoid;
     int8_t   leapsecs;
     int8_t   freq_corr; /* +/-, kHz */   // <<< limited to +-30
+    int8_t   freq_err;      // measured
     uint8_t  relay;
     int8_t   expire;        // int to allow minmax
     bool     pflaa_cs;
@@ -370,9 +381,12 @@ typedef struct Settings {
     uint8_t  tcpport;
     uint8_t  power_save;
     uint8_t  power_ext;   /* if nonzero, shuts down if battery is not full */
-    uint8_t  rx1090;
-    uint8_t  rx1090x;     // settings for the ADS-B receiver module
-    int8_t  mode_s;       // 0=off, 1-9="gain"  - int to allow minmax
+    uint8_t  rx1090;      // obsolete
+    uint8_t  rx1090x;     // obsolete
+    int8_t   mode_s;      // obsolete
+    uint8_t  rx2_type;    // type of add-on receiver module
+    int8_t   gain1090;    // gain settings for ADS-B reception
+    uint8_t  set1090;     // additional settings for ADS-B reception
     uint8_t  hrange1090;  // km
     uint8_t  vrange1090;  // hundreds of meters
     uint8_t  gdl90_in;    // data from this port will be interpreted as GDL90
@@ -475,6 +489,7 @@ typedef struct Settings {
 #define DEBUG_DEEPER 0x10
 #define DEBUG_DEEPER2 0x20
 #define DEBUG_BLUETOOTH 0x40
+#define DEBUG_ADSB 0x80
 // now debug_flags is 32 bits so can have many other specific values
 #define DEBUG_RELAY 0x800
 #define DEBUG_SIMULATE 0x800000
@@ -484,10 +499,10 @@ void Settings_setup(void);
 void Settings_defaults();
 int  find_setting(const char *label, bool shorthand=false);
 bool load_setting(const int index, const char *value);
-bool load_settings(void);
+void load_settings(void);
 bool format_setting(const int index, const bool comment=true, bool shorthand=false, char *buf=CONFBuffer, size_t size=sizeof(CONFBuffer));
 void show_settings_serial(void);
-void save_settings_to_file(bool reboot);
+void save_settings_to_file(bool reboot, bool eeprom_fallback=true);
 void save_settings_to_EEPROM(bool inclusive=false);
 bool load_settings_from_file(void);
 const char *settings_message(const char *msg=NULL, const char *submsg=NULL, const int val=0);
@@ -507,6 +522,7 @@ extern bool use_eeprom;
 extern uint32_t baudrates[];
 extern bool do_alarm_demo;
 extern bool test_mode;
+extern bool use_only_add_on_rx;
 extern uint8_t ground_status;
 extern int8_t geoid_from_setting;
 

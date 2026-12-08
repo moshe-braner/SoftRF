@@ -20,7 +20,7 @@
 
 #include <stdint.h>
 
-#include <protocol.h>
+#include "protocol.h"
 #include <TimeLib.h>
 
 #include "../../../SoftRF.h"
@@ -29,6 +29,10 @@
 #include "../../driver/GNSS.h"
 #include "../../driver/Settings.h"
 #include "Legacy.h"
+
+// forward declarations
+bool ogntp_decode(void *pkt, container_t *this_aircraft, ufo_t *fop);
+size_t ogntp_encode(void *pkt, container_t *this_aircraft);
 
 const rf_proto_desc_t ogntp_proto_desc = {
   "OGNTP",
@@ -52,6 +56,9 @@ const rf_proto_desc_t ogntp_proto_desc = {
   .bandwidth       = RF_RX_BANDWIDTH_SS_125KHZ,
 
   .air_time        = OGNTP_AIR_TIME,
+
+  .decode          = &ogntp_decode,
+  .encode          = &ogntp_encode,
 
 #if defined(USE_TIME_SLOTS)
   .tm_type         = RF_TIMING_2SLOTS_PPS_SYNC,

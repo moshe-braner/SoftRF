@@ -22,7 +22,7 @@
 #include <math.h>
 #include <stdint.h>
 
-#include <protocol.h>
+#include "protocol.h"
 
 #include "../../../SoftRF.h"
 #include "../../TrafficHelper.h"
@@ -34,6 +34,11 @@
 //#include "FANET.h"
 #include "../data/IGC.h"
 #include "../data/NMEA.h"
+
+// forward declarations
+bool legacy_decode(void *pkt, container_t *this_aircraft, ufo_t *fop);
+size_t legacy_encode(void *pkt, container_t *this_aircraft);
+bool flr_adsl_decode(void *pkt, container_t *this_aircraft, ufo_t *fop);
 
 const rf_proto_desc_t legacy_proto_desc = {
   "Legacy",
@@ -57,6 +62,9 @@ const rf_proto_desc_t legacy_proto_desc = {
   .bandwidth       = RF_RX_BANDWIDTH_SS_125KHZ,
 
   .air_time        = LEGACY_AIR_TIME,
+
+  .decode          = &legacy_decode,     // decodes both LEGACY and LATEST
+  .encode          = &legacy_encode,     // encodes both LEGACY and LATEST
 
 #if defined(USE_TIME_SLOTS)
   .tm_type         = RF_TIMING_2SLOTS_PPS_SYNC,
@@ -92,6 +100,9 @@ const rf_proto_desc_t latest_proto_desc = {
 
   .air_time        = LEGACY_AIR_TIME,
 
+  .decode          = &legacy_decode,     // decodes both LEGACY and LATEST
+  .encode          = &legacy_encode,     // encodes both LEGACY and LATEST
+
 #if defined(USE_TIME_SLOTS)
   .tm_type         = RF_TIMING_2SLOTS_PPS_SYNC,
 #else
@@ -105,11 +116,11 @@ const rf_proto_desc_t latest_proto_desc = {
 
 const rf_proto_desc_t flr_adsl_proto_desc = {
   "FLR_ADSL",
-  .type            = RF_PROTOCOL_LATEST,         // no special code here for flr_adsl
+  .type            = RF_PROTOCOL_FLR_ADSL,
   .modulation_type = RF_MODULATION_TYPE_2FSK,
   .preamble_type   = LEGACY_PREAMBLE_TYPE,
   .preamble_size   = LEGACY_PREAMBLE_SIZE,
-  .syncword        = FLR_ADSL_SYNCWORD,          // but different sync word
+  .syncword        = FLR_ADSL_SYNCWORD,
   .syncword_size   = FLR_ADSL_SYNCWORD_SIZE,
   .syncword_skip   = FLR_ADSL_SYNCWORD_SKIP,
   .net_id          = 0x0000, /* not in use */
@@ -117,7 +128,7 @@ const rf_proto_desc_t flr_adsl_proto_desc = {
   .payload_size    = FLR_ADSL_PAYLOAD_SIZE,
   .payload_offset  = 0,
   .crc_type        = LEGACY_CRC_TYPE,
-  .crc_size        = LEGACY_CRC_SIZE,
+  .crc_size        = LEGACY_CRC_SIZE,     // if ADSL, packet is 2 bytes smaller & CRC 1 byte longer
 
   .bitrate         = RF_BITRATE_100KBPS,
   .deviation       = RF_FREQUENCY_DEVIATION_50KHZ,
@@ -125,6 +136,9 @@ const rf_proto_desc_t flr_adsl_proto_desc = {
   .bandwidth       = RF_RX_BANDWIDTH_SS_125KHZ,
 
   .air_time        = LEGACY_AIR_TIME,
+
+  .decode          = &flr_adsl_decode,
+  .encode          = &legacy_encode,
 
 #if defined(USE_TIME_SLOTS)
   .tm_type         = RF_TIMING_2SLOTS_PPS_SYNC,

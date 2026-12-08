@@ -20,6 +20,7 @@
 #define BAROHELPER_H
 
 #define BMP280_ADDRESS_ALT    0x76 /* GY-91, SA0 is NC */
+#define SPA06_ADDRESS_ALT     0x76 /* SDO = LOW */
 
 #define VS_AVERAGING_FACTOR   3
 
@@ -33,7 +34,10 @@ enum
   BARO_MODULE_NONE,
   BARO_MODULE_BMP180,
   BARO_MODULE_BMP280,
-  BARO_MODULE_MPL3115A2
+  BARO_MODULE_BME680,
+  BARO_MODULE_BME280AUX,
+  BARO_MODULE_MPL3115A2,
+  BARO_MODULE_SPA06,
 };
 
 typedef struct barochip_ops_struct {
@@ -41,7 +45,8 @@ typedef struct barochip_ops_struct {
   const char name[10];
   bool (*probe)();
   void (*setup)();
-  float (*altitude)();
+  void (*fini)();
+  float (*altitude)();    //   float (*altitude)(float);
   float (*pressure)();
   float (*temperature)();
 } barochip_ops_t;
@@ -51,6 +56,7 @@ extern barochip_ops_t *baro_chip;
 bool  Baro_probe(void);
 byte  Baro_setup(void);
 void  Baro_loop(void);
+void  Baro_fini(void);
 float Baro_altitude(void);
 float Baro_pressure(void);
 float Baro_temperature(void);

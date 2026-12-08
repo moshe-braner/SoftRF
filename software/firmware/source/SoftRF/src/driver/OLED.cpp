@@ -80,7 +80,7 @@ static uint32_t prev_tx_packets_counter = (uint32_t) -1;
 static uint32_t prev_rx_packets_counter = (uint32_t) -1;
 static uint32_t prev_adsb_packets_counter = (uint32_t) -1;
 static uint32_t prev_fanet_packets_counter = (uint32_t) -1;
-static bool prev_rx1090found = false;
+static uint8_t prev_rx1090found = 0;
 // extern uint32_t tx_packets_counter, rx_packets_counter, adsb_packets_counter;
 
 static uint32_t prev_acrfts_counter = (uint32_t) -1;
@@ -284,6 +284,13 @@ static void OLED_radio()
   char buf[16];
   uint32_t disp_value;
 
+  bool show_adsb = (settings->rx2_type == ADSB_RX_GNS5892
+    || (settings->rx2_type!=ADSB_RX_NONE && (settings->rx2_type&0x80)==0 && add_on_radio_decode==&es1090_decode)
+    || settings->rf_protocol == RF_PROTOCOL_ADSB_1090 || settings->altprotocol == RF_PROTOCOL_ADSB_1090
+    || settings->gdl90_in != DEST_NONE);
+
+  bool show_fanet = (show_adsb == false && dual_protocol == RF_FLR_FANET);
+
   if (!OLED_display_titles) {
 
     u8x8->clear();
@@ -298,13 +305,13 @@ static void OLED_radio()
         u8x8->drawString(0, 4, TX_low_text);
     else
         u8x8->drawString(0, 4, TX_text);
-    if (settings->rx1090) {
+    if (show_adsb) {
         u8x8->drawString(8, 4, RX_text);
-        u8x8->drawString(7, 6, "ADS");
-    } else if (settings->gdl90_in != DEST_NONE) {
-        u8x8->drawString(8, 4, RX_text);
-        u8x8->drawString(7, 6, "GDL");
-    } else if (dual_protocol == RF_FLR_FANET) {
+        if (settings->gdl90_in != DEST_NONE)
+            u8x8->drawString(7, 6, "GDL");
+        else
+            u8x8->drawString(7, 6, "ADS");
+    } else if (show_fanet) {
         u8x8->drawString(8, 4, RX_text);
         u8x8->drawString(7, 6, "FNT");
     } else {
@@ -325,6 +332,7 @@ static void OLED_radio()
     prev_fanet_packets_counter = -1;
 
     if (settings->mode        == SOFTRF_MODE_RECEIVER ||
+        settings->rf_protocol == RF_PROTOCOL_ADSB_1090 ||
         settings->rf_protocol == RF_PROTOCOL_ADSB_UAT ||
         settings->txpower     == RF_TX_POWER_OFF) {
       u8x8->draw2x2String(0, 5, "OFF");
@@ -369,13 +377,6 @@ static void OLED_radio()
     prev_fix = fix;
   }
 
-  bool show_adsb = false;
-  bool show_fanet = false;
-  if (settings->rx1090 != ADSB_RX_NONE || settings->gdl90_in != DEST_NONE)
-      show_adsb = true;
-  else if (dual_protocol == RF_FLR_FANET)
-      show_fanet = true;
-
   if (rx_packets_counter != prev_rx_packets_counter) {
     disp_value = rx_packets_counter % 1000;
     itoa(disp_value, buf, 10);
@@ -386,14 +387,14 @@ static void OLED_radio()
         strcat_P(buf,PSTR(" "));
       };
     }
-    //u8x8->draw2x2String(10, ((settings->rx1090 || (settings->gdl90_in != DEST_NONE))? 4 : 5), buf);
+    //u8x8->draw2x2String(10, ((settings->rx2_type || settings->rf_protocol == RF_PROTOCOL_ADSB_1090 || (settings->gdl90_in != DEST_NONE))? 4 : 5), buf);
     u8x8->draw2x2String(10, 4, buf);
     prev_rx_packets_counter = rx_packets_counter;
   }
 
   if (show_adsb) {
     if (adsb_packets_counter != prev_adsb_packets_counter || prev_rx1090found != rx1090found) {
-      if (rx1090found) {
+      if (rx1090found==1) {
           disp_value = adsb_packets_counter % 1000;
           itoa(disp_value, buf, 10);
           if (disp_value < 10) {

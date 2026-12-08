@@ -631,6 +631,14 @@ void EPD_fini(int reason, bool blank_screen)
 
       display->fillScreen(GxEPD_WHITE);
 
+#if defined(USE_EPD_TASK)
+      /* a signal to background EPD update task */
+      EPD_update_in_progress = EPD_UPDATE_SLOW /* EPD_UPDATE_FAST */;
+      while (EPD_update_in_progress != EPD_UPDATE_NONE) delay(100);
+#else
+      display->display(false);
+#endif
+
       display->setFont(&FreeMonoBold12pt7b);
       display->getTextBounds(msg, 0, 0, &tbx, &tby, &tbw, &tbh);
       x = (display->width() - tbw) / 2;
@@ -667,11 +675,18 @@ void EPD_fini(int reason, bool blank_screen)
 
 //    yield();
 
-    while (EPD_update_in_progress != EPD_UPDATE_NONE) delay(100);
+    while (EPD_update_in_progress != EPD_UPDATE_NONE) {
+        SoC->loop();
+        delay(200);
+    }
 //    while (!SoC->Display_lock()) { delay(10); }
 #else
     display->display(false);
+    SoC->loop(); /* reload WDT */
+    delay(1200);
+    SoC->loop(); /* reload WDT */
 #endif
+    delay(300);
 
     EPD_HIBERNATE;
 

@@ -16,7 +16,7 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-// This version adapted to support the SenseCap T1000E and the Thinknode M3
+// This version adapted to support the Seeed T1000E and X1 and the Thinknode M3
 // in addition to the T-Echo.
 
 #if defined(ARDUINO_ARCH_NRF52)  || defined(ARDUINO_ARCH_NRF52840)
@@ -66,17 +66,6 @@ typedef volatile uint32_t REG32;
 #define DEVICE_ID_LOW     (*(pREG32 (0x10000064)))
 
 #define EPD_STACK_SZ      (256*3)
-
-// RFM95W pin mapping
-lmic_pinmap lmic_pins = {
-    .nss = SOC_GPIO_PIN_SS,
-    .txe = LMIC_UNUSED_PIN,
-    .rxe = LMIC_UNUSED_PIN,
-    .rst = SOC_GPIO_PIN_PCA10059_RST,
-    .dio = {LMIC_UNUSED_PIN, LMIC_UNUSED_PIN, LMIC_UNUSED_PIN},
-    .busy = SOC_GPIO_PIN_BUSY,
-    .tcxo = LMIC_UNUSED_PIN,
-};
 
 #if !defined(EXCLUDE_LED_RING)
 // Parameter 1 = number of pixels in strip
@@ -229,7 +218,7 @@ static SPIFlash_Device_t possible_devices[] = {
   [MX25R1635F_INDEX] = MX25R1635F,
   // LilyGO T-Echo
   [ZD25WQ16B_INDEX]  = ZD25WQ16B,
-  // Seeed T1000-E
+  // Seeed T1000-E                     // X1 too?
   [GD25Q64C_INDEX]   = GD25Q64C,
   // Seeed Wio L1
   [P25Q16H_INDEX]    = P25Q16H,
@@ -510,18 +499,27 @@ static void nRF52_setup()
   gpregret2 = NRF_POWER->GPREGRET2;
 
   /* inactivate initVariant() of PCA10056 */
+/*
   pinMode(PIN_LED1, INPUT);
   pinMode(PIN_LED2, INPUT);
   pinMode(PIN_LED3, INPUT);
   pinMode(PIN_LED4, INPUT);
+*/
 
-  nRF52_board = nRF52_bl_check("TECHOBOOT")   ? NRF52_LILYGO_TECHO_REV_2 :
-                nRF52_bl_check("T1000-E")     ? NRF52_SEEED_T1000E       :
-                nRF52_bl_check("ThinkNodeM1") ? NRF52_ELECROW_TN_M1      :
-                nRF52_bl_check("ThinkNodeM3") ? NRF52_ELECROW_TN_M3      :
-                nRF52_bl_check("ELECROWBOOT") ? NRF52_ELECROW_OTHER      :
-                nRF52_bl_check("NRF52BOOT")   ? NRF52_LILYGO_TECHO_REV_2 :
+  nRF52_board = nRF52_bl_check("TECHOBOOT")      ? NRF52_LILYGO_TECHO_REV_2 :
+                nRF52_bl_check("T1000-E")        ? NRF52_SEEED_T1000E       :
+                nRF52_bl_check("MeshTracker-X1") ? NRF52_SEEED_X1           :
+                nRF52_bl_check("ThinkNodeM1")    ? NRF52_ELECROW_TN_M1      :
+                nRF52_bl_check("ThinkNodeM3")    ? NRF52_ELECROW_TN_M3      :
+                nRF52_bl_check("ELECROWBOOT")    ? NRF52_ELECROW_OTHER      :
+                nRF52_bl_check("NRF52BOOT")      ? NRF52_LILYGO_TECHO_REV_2 :
                 NRF52_UNSUPPORTED;
+
+  //if (nRF52_board == NRF52_SEEED_X1) {
+  //    digitalWrite(SOC_GPIO_LED_X1_BLUE, HIGH);  // verify the board was detected
+  //    pinMode(SOC_GPIO_LED_X1_BLUE,  OUTPUT);
+  //    delay(150);
+  //}
 
   if (nRF52_board == NRF52_LILYGO_TECHO_REV_2) {
       pinMode(SOC_GPIO_PIN_3V3_PWR, INPUT);
@@ -549,10 +547,14 @@ static void nRF52_setup()
       nRF52_board != NRF52_LILYGO_TECHO_REV_2
       // && nRF52_board != NRF52_UNSUPPORTED
       ) {
+
+    if (nRF52_board == NRF52_SEEED_T1000E) {
+        hw_info.model = SOFTRF_MODEL_CARD;
+        hw_info.device_name = "T1000E";
+        nRF52_Device_Model = "Card Edition";
 #if !defined(EXCLUDE_IMU)
     pinMode(SOC_GPIO_PIN_T1000_ACC_EN, INPUT_PULLUP);
     delay(5);
-
 #if !defined(ARDUINO_ARCH_MBED) && !defined(ARDUINO_ARCH_ZEPHYR)
     Wire.setPins(SOC_GPIO_PIN_T1000_SDA, SOC_GPIO_PIN_T1000_SCL);
 #endif /* ARDUINO_ARCH_MBED */
@@ -561,23 +563,29 @@ static void nRF52_setup()
     nRF52_has_imu = (Wire.endTransmission() == 0);
     Wire.end();
     pinMode(SOC_GPIO_PIN_T1000_ACC_EN, INPUT);
-
 nRF52_WDT_fini();
+    //if (nRF52_has_imu)
+    //    nRF52_board = NRF52_SEEED_T1000E;
+#endif   // !defined(EXCLUDE_IMU)
+    }
 
-    if (nRF52_has_imu || nRF52_board == NRF52_SEEED_T1000E) {
-      nRF52_board        = NRF52_SEEED_T1000E;
-      hw_info.model      = SOFTRF_MODEL_CARD;
-      nRF52_Device_Model = "Card Edition";
+    if (nRF52_board == NRF52_SEEED_X1) {
+        hw_info.model = SOFTRF_MODEL_CARD_MK3;
+        hw_info.device_name = "Seeed_X1";
+        nRF52_Device_Model = "Card Edition Mk3";
+    }
+
+    if (nRF52_board == NRF52_SEEED_T1000E || nRF52_board == NRF52_SEEED_X1) {
+
       nRF52_USB_VID      = 0x2886; /* Seeed Technology */
-      nRF52_USB_PID      = 0x0057; /* SenseCAP T1000-E */
+      nRF52_USB_PID      = 0x0057; /* SenseCAP T1000-E ?? */
 
-#if 1
 #if !defined(ARDUINO_ARCH_MBED) && !defined(ARDUINO_ARCH_ZEPHYR)
 
       //if (reset_reason & POWER_RESETREAS_VBUS_Msk)
       // - on T1000E, CHG_PWR wakeup is like any GPIO pin wakeup:
       if ((reset_reason & POWER_RESETREAS_VBUS_Msk)
-      || (latch & (1 << SOC_GPIO_PIN_T1000_CHG_PWR)) != 0) {
+      || (latch & (1 << SOC_GPIO_PIN_T1000_CHG_PWR)) != 0) {  // <<< X1 same as T1000E
 
         // wakeup was due to USB power, finish booting, may go into "charge mode" later
         NRF_POWER->GPREGRET2 = CHARGE_MAGIC;
@@ -601,40 +609,35 @@ nRF52_WDT_fini();
           // Thus, if turned off while USB power is on, USB power will not wake it up,
           //   but next turn-off while USB power is off will "arm" this wake-up method
           // Alas it seems that the T1000E always wakes up when USB power is disconnected?
-          pinMode(SOC_GPIO_PIN_T1000_CHG_PWR, INPUT);
+          pinMode(SOC_GPIO_PIN_T1000_CHG_PWR, INPUT);  // <<< X1 same as T1000E
           delay(100);
           bool chg_pwr = digitalRead(SOC_GPIO_PIN_T1000_CHG_PWR);
           if (! chg_pwr)   // if USB power is off
               pinMode(SOC_GPIO_PIN_T1000_CHG_PWR, INPUT_SENSE_HIGH);
 
           // Always configure PIN_CNF[n].INPUT before PIN_CNF[n].SENSE:
-          pinMode(SOC_GPIO_PIN_T1000_BUTTON, INPUT_PULLDOWN);
+          pinMode(SOC_GPIO_PIN_T1000_BUTTON, INPUT_PULLDOWN);  // <<< X1 same as T1000E
           // Make sure that a pin is in a level that cannot trigger the sense mechanism before enabling it.
-#if 0
-          delay(100);
-          while (digitalRead(SOC_GPIO_PIN_T1000_BUTTON) == HIGH) {
-digitalWrite(SOC_GPIO_LED_T1000_GREEN, HIGH);
-pinMode(SOC_GPIO_LED_T1000_GREEN, OUTPUT);
-              delay(100);
-digitalWrite(SOC_GPIO_LED_T1000_GREEN, LOW);
-delay(200);
-              nRF52_WDT_fini();
-          }
-pinMode(SOC_GPIO_LED_T1000_GREEN, INPUT);
-#else
-// make sure at least one green blink is shown if reached this point
+
+          // turn off the board-detected hint
+          //if (nRF52_board == NRF52_SEEED_X1) {
+          //    digitalWrite(SOC_GPIO_LED_X1_BLUE, LOW);
+          //    pinMode(SOC_GPIO_LED_X1_BLUE, INPUT);
+          //}
+
           do {
-digitalWrite(SOC_GPIO_LED_T1000_GREEN, HIGH);
-pinMode(SOC_GPIO_LED_T1000_GREEN, OUTPUT);
+              // make sure at least one green blink is shown if reached this point
+              digitalWrite(SOC_GPIO_LED_T1000_GREEN, HIGH);  // <<< X1 same as T1000E
+              pinMode(SOC_GPIO_LED_T1000_GREEN, OUTPUT);
+                            delay(150);
+              digitalWrite(SOC_GPIO_LED_T1000_GREEN, LOW);
+              pinMode(SOC_GPIO_LED_T1000_GREEN, INPUT);
               delay(150);
-digitalWrite(SOC_GPIO_LED_T1000_GREEN, LOW);
-pinMode(SOC_GPIO_LED_T1000_GREEN, INPUT);
-delay(150);
               nRF52_WDT_fini();
-          } while (digitalRead(SOC_GPIO_PIN_T1000_BUTTON) == HIGH);
-#endif
+          } while (digitalRead(SOC_GPIO_PIN_T1000_BUTTON) == HIGH);  // <<< X1 same as T1000E
+
           // configure button for wakeup
-          pinMode(SOC_GPIO_PIN_T1000_BUTTON, INPUT_PULLDOWN_SENSE);
+          pinMode(SOC_GPIO_PIN_T1000_BUTTON, INPUT_PULLDOWN_SENSE);  // <<< X1 same as T1000E
 
           // configure some additional pins for minimal power
           //pinMode(SOC_GPIO_PIN_T1000_3V3_EN, INPUT_PULLDOWN);
@@ -665,19 +668,23 @@ delay(150);
 #endif /* ARDUINO_ARCH_MBED */
 
       // turn off "sense":
-      pinMode(SOC_GPIO_PIN_T1000_CHG_PWR, INPUT);
-      pinMode(SOC_GPIO_PIN_T1000_BUTTON, INPUT_PULLDOWN);
+      pinMode(SOC_GPIO_PIN_T1000_CHG_PWR, INPUT);          // <<< X1 same as T1000E
+      pinMode(SOC_GPIO_PIN_T1000_BUTTON, INPUT_PULLDOWN);  // <<< X1 same as T1000E
 
       // enable peripherals
-      digitalWrite(SOC_GPIO_PIN_SFL_T1000_EN, HIGH);
-      pinMode(SOC_GPIO_PIN_SFL_T1000_EN, OUTPUT);
+      if (nRF52_board == NRF52_SEEED_T1000E) {
+          digitalWrite(SOC_GPIO_PIN_SFL_T1000_EN, HIGH);
+          pinMode(SOC_GPIO_PIN_SFL_T1000_EN, OUTPUT);
+      } else {   // X1
+          digitalWrite(SOC_GPIO_PIN_SFL_X1_EN, HIGH);
+          pinMode(SOC_GPIO_PIN_SFL_X1_EN, OUTPUT);
+      }
+      delay(30);
 
       // digitalWrite(SOC_GPIO_LED_T1000_RED, HIGH);
       // pinMode(SOC_GPIO_LED_T1000_RED, OUTPUT);
-#endif
-    }        // end of if(T1000E)
+    }        // end of if(T1000E or X1)
 
-#endif /* EXCLUDE_IMU */
 
   }  // end of if (nRF52_board != several models)
 
@@ -739,6 +746,7 @@ delay(150);
 
   if (nRF52_board == NRF52_ELECROW_TN_M3) {  /* "ThinkNodeM3" or AHT20 */
       hw_info.model      = SOFTRF_MODEL_POCKET;
+      hw_info.device_name = "TN-M3";
       nRF52_Device_Model = "Pocket Edition";
 #if 1
 #if !defined(ARDUINO_ARCH_MBED) && !defined(ARDUINO_ARCH_ZEPHYR)
@@ -816,13 +824,16 @@ delay(150);
       delay(100);
 #endif /* EXCLUDE_IMU */
       break;
+    case NRF52_SEEED_X1:
+      Wire.setPins (SOC_GPIO_PIN_X1_SDA,     SOC_GPIO_PIN_X1_SCL);
+      Wire.begin();    // needed for the SPA06 baro sensor
+      //Wire1.setPins(SOC_GPIO_PIN_X1_RTC_SDA, SOC_GPIO_PIN_X1_RTC_SCL);
+      break;
     case NRF52_ELECROW_TN_M3:
       Wire.setPins(SOC_GPIO_PIN_M3_SDA, SOC_GPIO_PIN_M3_SCL);
-
 #if !defined(EXCLUDE_IMU)
       pinMode(SOC_GPIO_PIN_M3_ACC_EN,       INPUT_PULLUP);
 #endif /* EXCLUDE_IMU */
-
       pinMode(SOC_GPIO_PIN_M3_TEMP_EN,      INPUT_PULLUP);
       pinMode(SOC_GPIO_PIN_M3_EEPROM_EN,    INPUT_PULLUP);
       break;
@@ -839,18 +850,27 @@ delay(150);
       break;
   }
 #endif /* ARDUINO_ARCH_MBED */
-  Wire.begin();
 
-  Wire.beginTransmission(PCF8563_SLAVE_ADDRESS);
-  nRF52_has_rtc = (Wire.endTransmission() == 0);
-  if (!nRF52_has_rtc) {
-    delay(5);
+
+  if (nRF52_board == NRF52_SEEED_X1) {
+    //Wire1.begin();
+    //Wire1.beginTransmission(YSN8900_ADDRESS);
+    //nRF52_has_rtc = (Wire1.endTransmission() == 0);
+    //Wire1.end();
+    nRF52_has_rtc = false;   // <<< TBD: Wire1 does not exist?
+  } else {
+    Wire.begin();
     Wire.beginTransmission(PCF8563_SLAVE_ADDRESS);
     nRF52_has_rtc = (Wire.endTransmission() == 0);
     if (!nRF52_has_rtc) {
       delay(5);
       Wire.beginTransmission(PCF8563_SLAVE_ADDRESS);
       nRF52_has_rtc = (Wire.endTransmission() == 0);
+      if (!nRF52_has_rtc) {
+        delay(5);
+        Wire.beginTransmission(PCF8563_SLAVE_ADDRESS);
+        nRF52_has_rtc = (Wire.endTransmission() == 0);
+      }
     }
   }
 
@@ -910,6 +930,7 @@ nRF52_WDT_fini();
                                                     SOC_GPIO_PIN_SFL_HOLD);
       break;
     case NRF52_SEEED_T1000E:
+    case NRF52_SEEED_X1:           // <<< X1 flash pins same as T1000E
       FlashTrans = new Adafruit_FlashTransport_QSPI(SOC_GPIO_PIN_SFL_T1000_SCK,
                                                     SOC_GPIO_PIN_SFL_T1000_SS,
                                                     SOC_GPIO_PIN_SFL_T1000_MOSI,
@@ -952,6 +973,7 @@ nRF52_WDT_fini();
     {
       //nRF52_board        = NRF52_ELECROW_TN_M1;
         hw_info.model      = SOFTRF_MODEL_HANDHELD;
+        hw_info.device_name = "TN-M1";
         nRF52_Device_Model = "Handheld Edition";
 
       // SHUTDOWN_MAGIC already done above
@@ -963,6 +985,17 @@ nRF52_WDT_fini();
   ||  nRF52_board == NRF52_LILYGO_TECHO_REV_1
   ||  nRF52_board == NRF52_LILYGO_TECHO_REV_2
   ||  nRF52_board == NRF52_LILYGO_TECHO_PLUS) {
+      //if (nRF52_board == NRF52_LILYGO_TECHO_PLUS)
+      //    hw_info.device_name = "T-Echo+";
+      //else
+          hw_info.device_name = "T-Echo";
+      hw_info.model      = SOFTRF_MODEL_BADGE;
+      nRF52_Device_Model = "Badge Edition";
+      radio_pins.nss  = SOC_GPIO_PIN_SS;
+      radio_pins.busy = SOC_GPIO_PIN_BUSY;
+      radio_pins.rst  = SOC_GPIO_PIN_TECHO_REV_0_RST;     // same pin for REV_1,2
+      radio_pins.irq  = SOC_GPIO_PIN_DIO1;                // for sx1262, same for all REVs
+
 #if 1
 #if !defined(ARDUINO_ARCH_MBED) && !defined(ARDUINO_ARCH_ZEPHYR)
       // detect the SHUTDOWN_MAGIC from the first shutdown (software reset)
@@ -1010,6 +1043,7 @@ nRF52_WDT_fini();
   USBDevice.setID(nRF52_USB_VID, nRF52_USB_PID);
   USBDevice.setManufacturerDescriptor(nRF52_Device_Manufacturer);
   USBDevice.setProductDescriptor(nRF52_Device_Model);
+  USBDevice.setProductDescriptor(hw_info.device_name);
   USBDevice.setDeviceVersion(nRF52_Device_Version);
 #endif /* ARDUINO_ARCH_MBED */
 
@@ -1031,9 +1065,7 @@ nRF52_WDT_fini();
       ledOff(SOC_GPIO_LED_TECHO_REV_0_GREEN);
       ledOff(SOC_GPIO_LED_TECHO_REV_0_BLUE);
 
-      lmic_pins.rst = SOC_GPIO_PIN_TECHO_REV_0_RST;
-      lmic_pins.dio[0] = SOC_GPIO_PIN_TECHO_REV_0_DIO0;
-      lmic_pins.dio[1] = SOC_GPIO_PIN_DIO1; /* for sx1262 */
+      radio_pins.irq_sx1276 = SOC_GPIO_PIN_TECHO_REV_0_DIO0;
 
       hw_info.revision = 0;
       hw_info.touch    = TOUCH_TTP223;
@@ -1052,9 +1084,8 @@ nRF52_WDT_fini();
       ledOff(SOC_GPIO_LED_TECHO_REV_1_GREEN);
       ledOff(SOC_GPIO_LED_TECHO_REV_1_BLUE);
 
-      lmic_pins.rst = SOC_GPIO_PIN_TECHO_REV_1_RST;
-      lmic_pins.dio[0] = SOC_GPIO_PIN_TECHO_REV_1_DIO0;
-      lmic_pins.dio[1] = SOC_GPIO_PIN_DIO1; /* for sx1262 */
+      //radio_pins.rst = SOC_GPIO_PIN_TECHO_REV_1_RST;  // same as REV_0
+      radio_pins.irq_sx1276 = SOC_GPIO_PIN_TECHO_REV_1_DIO0;
 
       hw_info.revision = 1;
       hw_info.touch    = TOUCH_TTP223;
@@ -1076,9 +1107,8 @@ nRF52_WDT_fini();
       ledOff(SOC_GPIO_LED_TECHO_REV_2_GREEN);
       ledOff(SOC_GPIO_LED_TECHO_REV_2_BLUE);
 
-      lmic_pins.rst = SOC_GPIO_PIN_TECHO_REV_2_RST;
-      lmic_pins.dio[0] = SOC_GPIO_PIN_TECHO_REV_2_DIO0;
-      lmic_pins.dio[1] = SOC_GPIO_PIN_DIO1; /* for sx1262 */
+      //radio_pins.rst = SOC_GPIO_PIN_TECHO_REV_2_RST;   // same as REV_0
+      radio_pins.irq_sx1276 = SOC_GPIO_PIN_TECHO_REV_2_DIO0;
 
       hw_info.revision = 2;
       hw_info.touch    = TOUCH_TTP223;
@@ -1098,6 +1128,8 @@ nRF52_WDT_fini();
       digitalWrite(SOC_GPIO_PIN_GNSS_T1000_VRTC, HIGH);
       pinMode(SOC_GPIO_PIN_GNSS_T1000_VRTC, OUTPUT);
 
+      digitalWrite(SOC_GPIO_PIN_GNSS_T1000_RST, HIGH);
+      delay(10);
       digitalWrite(SOC_GPIO_PIN_GNSS_T1000_RST, LOW);
       pinMode(SOC_GPIO_PIN_GNSS_T1000_RST, OUTPUT);
 
@@ -1112,10 +1144,63 @@ nRF52_WDT_fini();
       digitalWrite(SOC_GPIO_LED_T1000_RED, HIGH);    // on while booting
       pinMode(SOC_GPIO_LED_T1000_RED, OUTPUT);
 
-      lmic_pins.nss  = SOC_GPIO_PIN_T1000_SS;
-      lmic_pins.rst  = SOC_GPIO_PIN_T1000_RST;
-      lmic_pins.busy = SOC_GPIO_PIN_T1000_BUSY;
-      lmic_pins.dio[0] = SOC_GPIO_PIN_T1000_DIO9; /* LR1110 */
+      radio_pins.nss  = SOC_GPIO_PIN_T1000_SS;
+      radio_pins.rst  = SOC_GPIO_PIN_T1000_RST;
+      radio_pins.busy = SOC_GPIO_PIN_T1000_BUSY;
+      //lmic_pins.dio[0] = SOC_GPIO_PIN_T1000_DIO9; /* LR1110 */
+      radio_pins.irq = SOC_GPIO_PIN_T1000_DIO9; /* LR1110 */
+
+      hw_info.revision = 3; /* Unknown */
+      hw_info.audio    = AUDIO_PWM;
+      break;
+
+    case NRF52_SEEED_X1:
+
+      digitalWrite(SOC_GPIO_PIN_X1_3V3_EN, HIGH);
+      pinMode(SOC_GPIO_PIN_X1_3V3_EN, OUTPUT);
+
+      //digitalWrite(SOC_GPIO_PIN_X1_HAPTIC_EN, HIGH);
+      //pinMode(SOC_GPIO_PIN_X1_HAPTIC_EN, OUTPUT);
+
+      digitalWrite(SOC_GPIO_PIN_X1_RTC_EN, HIGH);
+      pinMode(SOC_GPIO_PIN_X1_RTC_EN, OUTPUT);
+
+      delay(30);
+
+      digitalWrite(SOC_GPIO_PIN_X1_VBAT_EN, HIGH);
+      pinMode(SOC_GPIO_PIN_X1_VBAT_EN, OUTPUT);
+
+      digitalWrite(SOC_GPIO_PIN_GNSS_X1_EN, HIGH);
+      pinMode(SOC_GPIO_PIN_GNSS_X1_EN, OUTPUT);
+
+      digitalWrite(SOC_GPIO_PIN_GNSS_X1_VRTC, HIGH);
+      pinMode(SOC_GPIO_PIN_GNSS_X1_VRTC, OUTPUT);
+
+      digitalWrite(SOC_GPIO_PIN_GNSS_X1_RST, HIGH);
+      delay(10);
+      digitalWrite(SOC_GPIO_PIN_GNSS_X1_RST, LOW);
+      pinMode(SOC_GPIO_PIN_GNSS_X1_RST, OUTPUT);
+
+      digitalWrite(SOC_GPIO_PIN_GNSS_X1_SINT, HIGH);
+      pinMode(SOC_GPIO_PIN_GNSS_X1_SINT, OUTPUT);
+
+      digitalWrite(SOC_GPIO_PIN_GNSS_X1_RINT, LOW);
+      pinMode(SOC_GPIO_PIN_GNSS_X1_RINT, OUTPUT);
+
+      digitalWrite(SOC_GPIO_LED_X1_RED,   HIGH);  // while booting
+      digitalWrite(SOC_GPIO_LED_X1_GREEN, LOW);
+      digitalWrite(SOC_GPIO_LED_X1_BLUE,  LOW);
+
+      pinMode(SOC_GPIO_LED_X1_RED,   OUTPUT);
+      pinMode(SOC_GPIO_LED_X1_GREEN, OUTPUT);
+      pinMode(SOC_GPIO_LED_X1_BLUE,  OUTPUT);
+
+      radio_pins.nss  = SOC_GPIO_PIN_X1_SS;
+      radio_pins.rst  = SOC_GPIO_PIN_X1_RST;
+      radio_pins.busy = SOC_GPIO_PIN_X1_BUSY;
+      //lmic_pins.dio[1] = SOC_GPIO_PIN_X1_DIO8; /* LR2021 */
+      radio_pins.irq = SOC_GPIO_PIN_X1_DIO8;   /* LR2021 */
+      radio_pins.irq_dio = 8;                  /* LR2021 */
 
       hw_info.revision = 3; /* Unknown */
       hw_info.audio    = AUDIO_PWM;
@@ -1123,15 +1208,40 @@ nRF52_WDT_fini();
 
     case NRF52_ELECROW_TN_M1:
 
-      /* TBD */
-      // digitalWrite(SOC_GPIO_PIN_M1_DIO3, HIGH);
-      // pinMode(SOC_GPIO_PIN_M1_DIO3, OUTPUT);
+      pinMode(SOC_GPIO_PIN_GNSS_M1_VER, INPUT);
+      delay(2);
+      {
+        uint8_t low_cnt = 0;
+        for (uint8_t i = 0; i < 10; i++) {
+            low_cnt += (digitalRead(SOC_GPIO_PIN_GNSS_M1_VER) == LOW);
+        }
+        if (low_cnt >= 3) {
+          hw_info.revision  = 2; /* PCB 2.0 , AG3352 GNSS */
+        } else {
+          hw_info.revision  = 1; /* PCB 1.x , L76K GNSS */
+        }
+      }
 
-      /* Wake up Quectel L76K GNSS */
-      digitalWrite(SOC_GPIO_PIN_GNSS_M1_RST, HIGH);
-      pinMode(SOC_GPIO_PIN_GNSS_M1_RST, OUTPUT);
-      digitalWrite(SOC_GPIO_PIN_GNSS_M1_WKE, HIGH);
-      pinMode(SOC_GPIO_PIN_GNSS_M1_WKE, OUTPUT);
+      switch (hw_info.revision)
+      {
+        case 2: /* AG3352 */
+          digitalWrite(SOC_GPIO_PIN_GNSS_M1_EN8, HIGH);
+          pinMode(SOC_GPIO_PIN_GNSS_M1_EN8, OUTPUT);
+          digitalWrite(SOC_GPIO_PIN_GNSS_M1_RST, LOW);
+          pinMode(SOC_GPIO_PIN_GNSS_M1_RST, OUTPUT);
+          /* TODO */
+          break;
+        case 1: /* L76K */
+        default:
+          /* Wake up Quectel L76K GNSS */
+          digitalWrite(SOC_GPIO_PIN_GNSS_M1_RST, HIGH);
+          pinMode(SOC_GPIO_PIN_GNSS_M1_RST, OUTPUT);
+          digitalWrite(SOC_GPIO_PIN_GNSS_M1_WKE, HIGH);
+          pinMode(SOC_GPIO_PIN_GNSS_M1_WKE, OUTPUT);
+          break;
+      }
+
+
 
       digitalWrite(SOC_GPIO_LED_M1_RED_PWR, HIGH);
       pinMode(SOC_GPIO_LED_M1_RED_PWR,      OUTPUT);
@@ -1141,10 +1251,11 @@ nRF52_WDT_fini();
       digitalWrite(SOC_GPIO_LED_M1_BLUE, HIGH);
       pinMode(SOC_GPIO_LED_M1_BLUE, OUTPUT);
 
-      lmic_pins.dio[1] = SOC_GPIO_PIN_M1_DIO1;    /* for sx1262 */
-      lmic_pins.nss  = SOC_GPIO_PIN_M1_SS;
-      lmic_pins.rst  = SOC_GPIO_PIN_M1_RST;
-      lmic_pins.busy = SOC_GPIO_PIN_M1_BUSY;
+      //lmic_pins.dio[1] = SOC_GPIO_PIN_M1_DIO1;    /* for sx1262 */
+      radio_pins.irq = SOC_GPIO_PIN_M1_DIO1;    /* for sx1262 */
+      radio_pins.nss  = SOC_GPIO_PIN_M1_SS;
+      radio_pins.rst  = SOC_GPIO_PIN_M1_RST;
+      radio_pins.busy = SOC_GPIO_PIN_M1_BUSY;
 
       hw_info.revision = 3; /* Unknown */
       hw_info.audio    = AUDIO_PWM;
@@ -1179,10 +1290,11 @@ nRF52_WDT_fini();
       digitalWrite(SOC_GPIO_LED_M3_GREEN, HIGH);
       digitalWrite(SOC_GPIO_LED_M3_BLUE,  HIGH);
 
-      lmic_pins.nss  = SOC_GPIO_PIN_M3_SS;
-      lmic_pins.rst  = SOC_GPIO_PIN_M3_RST;
-      lmic_pins.busy = SOC_GPIO_PIN_M3_BUSY;
-      lmic_pins.dio[0] = SOC_GPIO_PIN_M3_DIO9; /* LR1110 */
+      radio_pins.nss  = SOC_GPIO_PIN_M3_SS;
+      radio_pins.rst  = SOC_GPIO_PIN_M3_RST;
+      radio_pins.busy = SOC_GPIO_PIN_M3_BUSY;
+      //lmic_pins.dio[0] = SOC_GPIO_PIN_M3_DIO9; /* LR1110 */
+      radio_pins.irq = SOC_GPIO_PIN_M3_DIO9; /* LR1110 */
 
       hw_info.revision = 3; /* Unknown */
       hw_info.audio    = AUDIO_PWM;
@@ -1205,6 +1317,19 @@ nRF52_WDT_fini();
   }
 
 #if !defined(ARDUINO_ARCH_MBED) && !defined(ARDUINO_ARCH_ZEPHYR)
+
+  if (nRF52_board == NRF52_SEEED_X1) {
+    //i2c = new I2CBus(Wire1);   // Wire1 not available with nRF52 board support used
+    if (nRF52_has_rtc && (i2c != nullptr)) {
+//    rtc_2 = new RTC_RX8900_U(&Wire1);
+//    if (rtc_2->begin())
+      {
+        pinMode(SOC_GPIO_PIN_X1_RTC_INT,INPUT);
+        //hw_info.rtc = RTC_YSN8900;    // <<< TBD: RTC_YSN8900 symbol not defined
+      }
+    }
+  } else {
+
   i2c = new I2CBus(Wire);
 
   if (nRF52_has_rtc && (i2c != nullptr)) {
@@ -1230,6 +1355,8 @@ nRF52_WDT_fini();
 
     hw_info.rtc = RTC_PCF8563;
   }
+
+  }
 #endif /* ARDUINO_ARCH_MBED */
 
 nRF52_WDT_fini();
@@ -1238,6 +1365,7 @@ nRF52_WDT_fini();
   switch (nRF52_board)
   {
     case NRF52_SEEED_T1000E:
+    case NRF52_SEEED_X1:       // <<< X1 same pins as T1000E
       Serial1.setPins(SOC_GPIO_PIN_CONS_T1000_RX, SOC_GPIO_PIN_CONS_T1000_TX);
 #if defined(EXCLUDE_WIFI)
       Serial1.begin(SERIAL_OUT_BR, SERIAL_OUT_BITS);
@@ -1422,8 +1550,39 @@ nRF52_WDT_fini();
     hw_info.audio = AUDIO_PWM;
   }
 
+  if (nRF52_board == NRF52_SEEED_X1) {
+#if 0
+#if SENSORLIB_VERSION == SENSORLIB_VERSION_VAL(0, 3, 1)
+    nRF52_has_vibra = vibra.begin(Wire);
+#endif /* (0, 3, 1) */
+#if SENSORLIB_VERSION >= SENSORLIB_VERSION_VAL(0, 4, 1)
+    nRF52_has_vibra = vibra.begin(Wire, DRV2605_SLAVE_ADDRESS);
+#endif /* (0, 4, 1) */
+    if (nRF52_has_vibra) {
+      vibra.selectLibrary(1);
+#if SENSORLIB_VERSION == SENSORLIB_VERSION_VAL(0, 3, 1)
+      vibra.setMode(SensorDRV2605::MODE_INTTRIG);
+#endif /* (0, 3, 1) */
+#if SENSORLIB_VERSION >= SENSORLIB_VERSION_VAL(0, 4, 1)
+      vibra.setMode(HapticMode::INTERNAL_TRIGGER);
+#endif /* (0, 4, 1) */
+      hw_info.haptic = HAPTIC_DRV2605;
+    }
+#endif  // vibra
+
+    pinMode(SOC_GPIO_PIN_X1_BUZZER, INPUT_PULLDOWN);
+
+#if 0
+    Wire.beginTransmission(BMM350_ADDRESS);
+    if (Wire.endTransmission() == 0) {
+      hw_info.mag = MAG_BMM350;
+    }
+#endif
+  }
+
 #if defined(USE_PWM_SOUND)
   buzzerpin = SOC_GPIO_PIN_BUZZER;
+  tone(buzzerpin, 2800, 250);
 #endif
 
 #if 0
@@ -1581,6 +1740,8 @@ static void nRF52_post_init()
     }
 #endif
 
+#if 0
+  // old code for just the T1000E
   } else if (nRF52_board == NRF52_SEEED_T1000E) {
 
     digitalWrite(SOC_GPIO_LED_T1000_RED, LOW);   // LED_STATE_ON = HIGH
@@ -1630,6 +1791,67 @@ static void nRF52_post_init()
     Serial.println(F(" %"));
     Serial.flush();
 #endif /* !MBED && !ZEPHYR */
+
+#else
+  // new code for T1000E & X1 combined
+  } else if (nRF52_board == NRF52_SEEED_T1000E ||
+             nRF52_board == NRF52_SEEED_X1) {
+#if 0
+    Serial.println();
+    Serial.print  (F("SPI FLASH JEDEC ID: "));
+    Serial.print  (spiflash_id, HEX);           Serial.print(" ");
+#endif
+
+    Serial.println();
+    Serial.print  (F("Seeed "));
+    Serial.print  (nRF52_board == NRF52_SEEED_X1 ? F("X1") : F("T1000-E"));
+    Serial.println(F(" Power-on Self Test"));
+    Serial.println();
+    Serial.flush();
+
+    Serial.println(F("Built-in components:"));
+
+    Serial.print(F("RADIO   : "));
+    Serial.println(hw_info.rf    == RF_IC_LR1110 ||
+                   hw_info.rf    == RF_IC_LR2021     ? F("PASS") : F("FAIL"));
+    Serial.flush();
+    Serial.print(F("GNSS    : "));
+    Serial.println(hw_info.gnss  == GNSS_MODULE_AG33 ? F("PASS") : F("FAIL"));
+    Serial.flush();
+    Serial.print(F("FLASH   : "));
+    Serial.println(hw_info.storage == STORAGE_FLASH  ? F("PASS") : F("FAIL"));
+    Serial.flush();
+
+    if (nRF52_board == NRF52_SEEED_T1000E) {
+#if !defined(EXCLUDE_IMU)
+      Serial.print(F("IMU     : "));
+      Serial.println(hw_info.imu   == ACC_QMA6100P   ? F("PASS") : F("FAIL"));
+      Serial.flush();
+#endif /* EXCLUDE_IMU */
+
+#if !defined(ARDUINO_ARCH_MBED) && !defined(ARDUINO_ARCH_ZEPHYR)
+      analogReference(AR_INTERNAL_3_0);
+      analogReadResolution(10);
+      delay(1);
+
+      Serial.print(F("TEMP    : "));
+      Serial.print((float) t1000e_ntc_sample() / 10.0f);
+      Serial.println(F(" Celsius"));
+      Serial.print(F("LIGHT   : "));
+      Serial.print(t1000e_lux_sample());
+      Serial.println(F(" %"));
+      Serial.print(F("BATTERY : "));
+      Serial.print(t1000e_bat_sample());
+      Serial.println(F(" %"));
+      Serial.flush();
+#endif /* !MBED && !ZEPHYR */
+    } else {   // SEEED_X1
+      Serial.print(F("BARO    : "));
+      Serial.println(hw_info.baro  != BARO_MODULE_NONE ? F("PASS") : F("FAIL"));
+      Serial.flush();
+    }
+
+#endif    // T1000E & X1 combined
 
   } else if (nRF52_board == NRF52_ELECROW_TN_M3) {
 
@@ -1703,8 +1925,10 @@ static void nRF52_post_init()
   Serial.print(F("GDL90  - "));
   print_dest(settings->gdl90);
 
+#if !defined(EXCLUDE_D1090)
   Serial.print(F("D1090  - "));
   print_dest(settings->d1090);
+#endif
 
   Serial.println();
   Serial.flush();
@@ -1801,7 +2025,7 @@ nRF52_WDT_fini();
   }
 #endif /* USE_EPAPER */
 
-}
+}  // end of nRF52_post_init()
 
 static void nRF52_loop()
 {
@@ -2075,8 +2299,8 @@ static void nRF52_fini(int reason)
       /* Now release to INPUT_PULLDOWN for minimum SYSTEMOFF current */
       pinMode(SOC_GPIO_PIN_GNSS_T1000_EN,   INPUT_PULLDOWN);
       pinMode(SOC_GPIO_PIN_GNSS_T1000_VRTC, INPUT_PULLDOWN);
-      pinMode(SOC_GPIO_PIN_T1000_3V3_EN,    INPUT_PULLDOWN);
       pinMode(SOC_GPIO_PIN_T1000_BUZZER_EN, INPUT_PULLDOWN);
+      pinMode(SOC_GPIO_PIN_T1000_3V3_EN,    INPUT_PULLDOWN);
       pinMode(SOC_GPIO_PIN_SFL_T1000_EN,    INPUT_PULLDOWN);
 #if !defined(EXCLUDE_IMU)
       pinMode(SOC_GPIO_PIN_T1000_ACC_EN,    INPUT_PULLDOWN);
@@ -2128,9 +2352,77 @@ static void nRF52_fini(int reason)
 #endif
       break;
 
+    case NRF52_SEEED_X1:
+
+      Wire.end();
+
+      /* Drive all power-enable pins LOW before switching to INPUT.
+         OUTPUT LOW clears the output latch AND actively shuts off
+         the external regulator before we release the pin. */
+      digitalWrite(SOC_GPIO_PIN_GNSS_X1_EN,   LOW);
+      pinMode(SOC_GPIO_PIN_GNSS_X1_EN,   OUTPUT);
+      digitalWrite(SOC_GPIO_PIN_GNSS_X1_VRTC, LOW);
+      pinMode(SOC_GPIO_PIN_GNSS_X1_VRTC, OUTPUT);
+      digitalWrite(SOC_GPIO_PIN_X1_3V3_EN,    LOW);
+      pinMode(SOC_GPIO_PIN_X1_3V3_EN,    OUTPUT);
+      digitalWrite(SOC_GPIO_PIN_X1_BUZZER, LOW);
+      pinMode(SOC_GPIO_PIN_X1_BUZZER, OUTPUT);
+      digitalWrite(SOC_GPIO_PIN_SFL_X1_EN,    LOW);
+      pinMode(SOC_GPIO_PIN_SFL_X1_EN,    OUTPUT);
+      delay(20);
+
+      /* Now release to INPUT_PULLDOWN for minimum SYSTEMOFF current */
+      pinMode(SOC_GPIO_PIN_GNSS_X1_RINT,    INPUT_PULLDOWN);
+      pinMode(SOC_GPIO_PIN_GNSS_X1_SINT,    INPUT_PULLDOWN);
+      pinMode(SOC_GPIO_PIN_GNSS_X1_RST,     INPUT_PULLDOWN);
+      pinMode(SOC_GPIO_PIN_GNSS_X1_VRTC,    INPUT_PULLUP);
+      pinMode(SOC_GPIO_PIN_GNSS_X1_EN,      INPUT_PULLDOWN);
+
+      pinMode(SOC_GPIO_PIN_X1_3V3_EN,       INPUT_PULLDOWN);
+
+      /* LR2021 NSS must stay high to prevent spurious wakeup */
+      pinMode(SOC_GPIO_PIN_X1_SS,           INPUT_PULLUP);
+
+      pinMode(SOC_GPIO_PIN_X1_BUZZER,       INPUT_PULLDOWN);
+
+//Serial.println("turning LEDs off...");
+      /* LEDs off */
+      digitalWrite(SOC_GPIO_LED_X1_RED,     LOW);
+      pinMode(SOC_GPIO_LED_X1_RED,          INPUT);
+      digitalWrite(SOC_GPIO_LED_X1_GREEN,   LOW);
+      pinMode(SOC_GPIO_LED_X1_GREEN,        INPUT);
+      digitalWrite(SOC_GPIO_LED_X1_BLUE,    LOW);
+      pinMode(SOC_GPIO_LED_X1_BLUE,         INPUT);
+
+      pinMode(SOC_GPIO_PIN_X1_VBAT_EN,      INPUT);
+      pinMode(SOC_GPIO_PIN_SFL_X1_EN,       INPUT);
+      pinMode(SOC_GPIO_PIN_X1_HAPTIC_EN,    INPUT);
+      pinMode(SOC_GPIO_PIN_X1_RTC_EN,       INPUT);
+
+      /* LR2021 SPI pins - set to INPUT to prevent current leakage */
+      pinMode(SOC_GPIO_PIN_X1_MOSI,    INPUT);
+      pinMode(SOC_GPIO_PIN_X1_MISO,    INPUT);
+      pinMode(SOC_GPIO_PIN_X1_SCK,     INPUT);
+
+      /* LR2021 control pins */
+      pinMode(SOC_GPIO_PIN_X1_DIO8,    INPUT);
+      pinMode(SOC_GPIO_PIN_X1_BUSY,    INPUT);
+
+      break;
+
     case NRF52_ELECROW_TN_M1:
 
-      digitalWrite(SOC_GPIO_PIN_GNSS_M1_WKE, LOW);
+      switch (hw_info.revision)
+      {
+        case 2: /* AG3352 */
+          digitalWrite(SOC_GPIO_PIN_GNSS_M1_EN8, LOW);
+          /* TODO */
+          break;
+        case 1: /* L76K */
+        default:
+          digitalWrite(SOC_GPIO_PIN_GNSS_M1_WKE, LOW);
+          break;
+      }
 
       digitalWrite(SOC_GPIO_LED_M1_RED,  HIGH);
       digitalWrite(SOC_GPIO_LED_M1_BLUE, HIGH);
@@ -2206,21 +2498,29 @@ if (reason != SOFTRF_SHUTDOWN_CHARGE) {
 
   Serial_GNSS_In.end();
 
-  if (i2c != nullptr) Wire.end();
+  if (i2c != nullptr) {
+      Wire.end();
+      //Wire1.end();
+  }
 }
 
   if (nRF52_board != NRF52_SEEED_T1000E &&
+      nRF52_board != NRF52_SEEED_X1     &&
       nRF52_board != NRF52_ELECROW_TN_M3) {
     pinMode(SOC_GPIO_PIN_SS, INPUT_PULLUP);
   }
 
-  pinMode(lmic_pins.rst,  INPUT);
+  pinMode(radio_pins.nss,  INPUT_PULLUP);
+  //pinMode(radio_pins.busy, INPUT);
+  pinMode(radio_pins.rst,  INPUT);
 
   // mode_button_pin was also set up in Button_setup()
 
   switch (nRF52_board)
   {
     case NRF52_SEEED_T1000E:
+    case NRF52_SEEED_X1:      // <<< same pin
+//Serial.println("turning button pin off...");
       mode_button_pin = SOC_GPIO_PIN_T1000_BUTTON;
       pinMode(mode_button_pin, INPUT_PULLDOWN);
       break;
@@ -2254,8 +2554,9 @@ if (reason != SOFTRF_SHUTDOWN_CHARGE) {
 
   // wait for button-press to end
   delay(100);
-  while (digitalRead(mode_button_pin) == (nRF52_board == NRF52_SEEED_T1000E ? HIGH : LOW)) {
-      int status_LED = SOC_GPIO_PIN_STATUS;      // red LED on T1000E & M3
+  while (digitalRead(mode_button_pin)
+          == ((nRF52_board == NRF52_SEEED_T1000E || nRF52_board == NRF52_SEEED_X1) ? HIGH : LOW)) {
+      int status_LED = SOC_GPIO_PIN_STATUS;      // red LED on T1000E, X1 & M3
       pinMode(status_LED, OUTPUT);
       digitalWrite(status_LED, LED_STATE_ON);
       delay(100);
@@ -2337,7 +2638,7 @@ delay(100);
 #if !defined(ARDUINO_ARCH_MBED) && !defined(ARDUINO_ARCH_ZEPHYR)
     if (nRF52_board == NRF52_ELECROW_TN_M3)
         pinMode(SOC_GPIO_PIN_M3_BUT_EN, INPUT_PULLUP);
-    pinMode(mode_button_pin, nRF52_board == NRF52_SEEED_T1000E ?
+    pinMode(mode_button_pin, (nRF52_board == NRF52_SEEED_T1000E || nRF52_board == NRF52_SEEED_X1) ?
                              INPUT_PULLDOWN_SENSE /* INPUT_SENSE_HIGH */ :
                              INPUT_PULLUP_SENSE   /* INPUT_SENSE_LOW  */);
 #endif
@@ -2519,7 +2820,7 @@ void nRF52_charge_mode()
 {
     bool ext_power = nRF52_onExternalPower();
     bool ext_pwr_wake = false;
-    if (nRF52_board == NRF52_SEEED_T1000E)
+    if (nRF52_board == NRF52_SEEED_T1000E || nRF52_board == NRF52_SEEED_X1)  // same pin
         ext_pwr_wake = ((reset_reason & POWER_RESETREAS_VBUS_Msk) != 0
                        || (latch & (1 << SOC_GPIO_PIN_T1000_CHG_PWR)) != 0);
     if (nRF52_board == NRF52_ELECROW_TN_M1
@@ -2536,11 +2837,9 @@ void nRF52_charge_mode()
     if (ext_pwr_wake == false
         // if wake-up was NOT due to connection of USB power,
         // - i.e., if turned on by button while charging
-//  || ext_power == false
-        // or if there is no USB power connected
-        // (even if removal of USB power caused a Vbus wake-up),
-    || settings->power_ext) {
-        // or with the setting to avoid charge mode,
+    || (settings->power_ext /* && ext_power == true */ )) {
+        // or with the setting to avoid charge mode
+        // /* (unless *removal* of USB power caused a Vbus wake-up) */,
         // then do not enter charge mode, finish booting:
         tone(buzzerpin, 1400, 250);  // delay(300);
 nRF52_WDT_fini();
@@ -2627,7 +2926,8 @@ static void nRF52_Sound_tone(int hz, uint8_t volume)
       tone(SOC_GPIO_PIN_BUZZER, hz, ALARM_TONE_MS);
     } else {
       noTone(SOC_GPIO_PIN_BUZZER);
-      pinMode(SOC_GPIO_PIN_BUZZER, INPUT);
+      pinMode(SOC_GPIO_PIN_BUZZER, nRF52_board == NRF52_SEEED_X1 ?
+                                 INPUT_PULLDOWN : INPUT);
     }
   }
 #endif /* USE_PWM_SOUND */
@@ -2722,6 +3022,9 @@ static void nRF52_WiFi_transmit_UDP(int port, byte *buf, size_t size)
 
 static bool nRF52_EEPROM_begin(size_t size)
 {
+  //if (nRF52_board == NRF52_SEEED_X1)   // OK now that arduino-NVM/Flash.cpp was patched
+  //  return false;
+
 #if !defined(EXCLUDE_EEPROM)
   if (size > EEPROM.length()) {
     return false;
@@ -2798,19 +3101,20 @@ static void nRF52_SPI_begin()
   switch (nRF52_board)
   {
     case NRF52_SEEED_T1000E:
-      SPI.setPins(SOC_GPIO_PIN_T1000_MISO,
-                  SOC_GPIO_PIN_T1000_SCK,
-                  SOC_GPIO_PIN_T1000_MOSI);
+    case NRF52_SEEED_X1:       // <<< same pins
+      radio_pins.miso = SOC_GPIO_PIN_T1000_MISO;
+      radio_pins.sck  = SOC_GPIO_PIN_T1000_SCK;
+      radio_pins.mosi = SOC_GPIO_PIN_T1000_MOSI;
       break;
     case NRF52_ELECROW_TN_M3:
-      SPI.setPins(SOC_GPIO_PIN_M3_MISO,
-                  SOC_GPIO_PIN_M3_SCK,
-                  SOC_GPIO_PIN_M3_MOSI);
+      radio_pins.miso = SOC_GPIO_PIN_M3_MISO;
+      radio_pins.sck  = SOC_GPIO_PIN_M3_SCK;
+      radio_pins.mosi = SOC_GPIO_PIN_M3_MOSI;
       break;
     case NRF52_NORDIC_PCA10059:
-      SPI.setPins(SOC_GPIO_PIN_PCA10059_MISO,
-                  SOC_GPIO_PIN_PCA10059_SCK,
-                  SOC_GPIO_PIN_PCA10059_MOSI);
+      radio_pins.miso = SOC_GPIO_PIN_PCA10059_MISO;
+      radio_pins.sck  = SOC_GPIO_PIN_PCA10059_SCK;
+      radio_pins.mosi = SOC_GPIO_PIN_PCA10059_MOSI;
       break;
     //case NRF52_LILYGO_TECHO_REV_0:
     //case NRF52_LILYGO_TECHO_REV_1:
@@ -2818,13 +3122,13 @@ static void nRF52_SPI_begin()
     //case NRF52_LILYGO_TECHO_PLUS:
     //case NRF52_ELECROW_TN_M1:
     default:
-      SPI.setPins(SOC_GPIO_PIN_TECHO_REV_0_MISO,
-                  SOC_GPIO_PIN_TECHO_REV_0_SCK,
-                  SOC_GPIO_PIN_TECHO_REV_0_MOSI);
+      radio_pins.miso = SOC_GPIO_PIN_TECHO_REV_0_MISO;
+      radio_pins.sck  = SOC_GPIO_PIN_TECHO_REV_0_SCK;
+      radio_pins.mosi = SOC_GPIO_PIN_TECHO_REV_0_MOSI;
       break;
   }
+  SPI.setPins(radio_pins.miso, radio_pins.sck, radio_pins.mosi);
 #endif /* ARDUINO_ARCH_MBED */
-
   SPI.begin();
 }
 
@@ -2834,6 +3138,7 @@ static void nRF52_swSer_begin(unsigned long baud)
   switch (nRF52_board)
   {
     case NRF52_SEEED_T1000E:
+    case NRF52_SEEED_X1:      // <<< same pins
       Serial_GNSS_In.setPins(SOC_GPIO_PIN_GNSS_T1000_RX,
                              SOC_GPIO_PIN_GNSS_T1000_TX);
       baud = 115200; /* Airoha AG3335 default value */
@@ -2842,12 +3147,24 @@ static void nRF52_swSer_begin(unsigned long baud)
       Serial_GNSS_In.setPins(SOC_GPIO_PIN_GNSS_M3_RX,
                              SOC_GPIO_PIN_GNSS_M3_TX);
       break;
+    case NRF52_ELECROW_TN_M1:
+      switch (hw_info.revision)
+      {
+        case 2: /* AG3352 */
+          baud = 115200; /* Airoha AG3352 default value */
+          Serial_GNSS_In.setPins(SOC_GPIO_PIN_GNSS_M1_RX, SOC_GPIO_PIN_GNSS_M1_TX);
+          break;
+        case 1: /* L76K */
+        default:
+          Serial_GNSS_In.setPins(SOC_GPIO_PIN_GNSS_RX, SOC_GPIO_PIN_GNSS_TX);
+          break;
+      }
+      break;
     //case NRF52_LILYGO_TECHO_REV_0:
     //case NRF52_LILYGO_TECHO_REV_1:
     //case NRF52_LILYGO_TECHO_REV_2:
     //case NRF52_LILYGO_TECHO_PLUS:
     //case NRF52_NORDIC_PCA10059:
-    //case NRF52_ELECROW_TN_M1:
     default:
       Serial_GNSS_In.setPins(SOC_GPIO_PIN_GNSS_RX, SOC_GPIO_PIN_GNSS_TX);
       break;
@@ -2856,7 +3173,8 @@ static void nRF52_swSer_begin(unsigned long baud)
 
   Serial_GNSS_In.begin(baud);
 
-  if (nRF52_board == NRF52_SEEED_T1000E)
+  if (nRF52_board == NRF52_SEEED_T1000E ||
+      nRF52_board == NRF52_SEEED_X1)
   {
     for (int i=0; i<25; i++) {
       /* Enable Sleep mode locking */
@@ -3010,6 +3328,7 @@ static byte nRF52_Display_setup()
 
   if (nRF52_board == NRF52_NORDIC_PCA10059 ||
       nRF52_board == NRF52_SEEED_T1000E    ||
+      nRF52_board == NRF52_SEEED_X1        ||
       nRF52_board == NRF52_ELECROW_TN_M3) {
       /* Nothing to do */
 
@@ -3131,6 +3450,7 @@ static void nRF52_Display_fini(int reason)
 {
   if (nRF52_board == NRF52_NORDIC_PCA10059 ||
       nRF52_board == NRF52_SEEED_T1000E    ||
+      nRF52_board == NRF52_SEEED_X1        ||
       nRF52_board == NRF52_ELECROW_TN_M3)
           return;      /* Nothing to do */
 
@@ -3276,6 +3596,10 @@ static float nRF52_Battery_param(uint8_t param)
 
       switch (nRF52_board)
       {
+        case NRF52_SEEED_X1:
+          bat_adc_pin = SOC_GPIO_PIN_X1_BATTERY;
+          mult        = SOC_ADC_X1_VOLTAGE_DIV;
+          break;
         case NRF52_SEEED_T1000E:
           bat_adc_pin = SOC_GPIO_PIN_T1000_BATTERY;
           mult        = SOC_ADC_T1000_VOLTAGE_DIV;
@@ -3385,7 +3709,9 @@ void handleEvent(AceButton* button, uint8_t eventType,
     case AceButton::kEventClicked:
     case AceButton::kEventReleased:    // was commented out
 
-      if (nRF52_board == NRF52_ELECROW_TN_M3 || nRF52_board == NRF52_SEEED_T1000E) {
+      if (nRF52_board == NRF52_ELECROW_TN_M3
+      ||  nRF52_board == NRF52_SEEED_T1000E
+      ||  nRF52_board == NRF52_SEEED_X1) {
 
           nRF52_BuzzerVolumeChange();   // toggle buzzer on/off
 
@@ -3419,6 +3745,7 @@ void handleEvent(AceButton* button, uint8_t eventType,
       if (button == &button_1) {
 
       if (nRF52_board == NRF52_SEEED_T1000E
+      ||  nRF52_board == NRF52_SEEED_X1
       ||  nRF52_board == NRF52_ELECROW_TN_M3) {
 
         /* if SOS countdown is active, cancel it and confirm Landed OK */
@@ -3482,9 +3809,11 @@ void handleEvent(AceButton* button, uint8_t eventType,
 
 #if defined(USE_EPAPER)
         if (up_button_pin != SOC_UNUSED_PIN && digitalRead(up_button_pin) == LOW)
-            screen_saver = false;
-        else
+            //screen_saver = false;
             screen_saver = true;
+        else
+            //screen_saver = true;
+            screen_saver = false;   // back to smiley face by default (if no touch)
 #endif
 
         // switch to red LED to indicate shutdown
@@ -3508,6 +3837,12 @@ void handleEvent(AceButton* button, uint8_t eventType,
         if (nRF52_board == NRF52_SEEED_T1000E) {
             digitalWrite(SOC_GPIO_LED_T1000_RED,   HIGH);
             digitalWrite(SOC_GPIO_LED_T1000_GREEN, LOW);
+        }
+
+        if (nRF52_board == NRF52_SEEED_X1) {
+            digitalWrite(SOC_GPIO_LED_X1_RED,   HIGH);
+            digitalWrite(SOC_GPIO_LED_X1_GREEN, LOW);
+            digitalWrite(SOC_GPIO_LED_X1_BLUE,  LOW);
         }
 
         shutdown(SOFTRF_SHUTDOWN_BUTTON);
@@ -3539,6 +3874,7 @@ static void nRF52_Button_setup()
   switch (nRF52_board)
   {
     case NRF52_SEEED_T1000E:
+    case NRF52_SEEED_X1:        // <<< same pin
       mode_button_pin = SOC_GPIO_PIN_T1000_BUTTON;
       break;
 
@@ -3566,6 +3902,7 @@ static void nRF52_Button_setup()
   pinMode(mode_button_pin, nRF52_board == NRF52_LILYGO_TECHO_REV_1 ? INPUT_PULLUP   :
                            nRF52_board == NRF52_ELECROW_TN_M1      ? INPUT_PULLUP   :
                            nRF52_board == NRF52_SEEED_T1000E       ? INPUT_PULLDOWN :
+                           nRF52_board == NRF52_SEEED_X1           ? INPUT_PULLDOWN :
                            INPUT);
   if (up_button_pin != SOC_UNUSED_PIN) {
       if (nRF52_board == NRF52_ELECROW_TN_M1)
@@ -3574,7 +3911,9 @@ static void nRF52_Button_setup()
           pinMode(up_button_pin, INPUT);
   }
 
-  button_1.init(mode_button_pin, nRF52_board == NRF52_SEEED_T1000E ? LOW : HIGH);
+  button_1.init(mode_button_pin, nRF52_board == NRF52_SEEED_T1000E ||
+                                 nRF52_board == NRF52_SEEED_X1     ?
+                                 LOW : HIGH);
   if (up_button_pin != SOC_UNUSED_PIN) { button_2.init(up_button_pin); }
 
   // Configure the ButtonConfig with the event handler, and enable all higher
@@ -3745,6 +4084,8 @@ static size_t nRF52_USB_write(const uint8_t *buffer, size_t size)
 
   if (USBSerial && (size < USBSerial.availableForWrite())) {
     rval = USBSerial.write(buffer, size);
+  } else {
+    Serial.println(".");
   }
 
 #if defined(USE_WEBUSB_SERIAL) && !defined(USE_WEBUSB_SETTINGS)

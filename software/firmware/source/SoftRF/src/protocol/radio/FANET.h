@@ -24,7 +24,7 @@
 #ifndef PROTOCOL_FANET_H
 #define PROTOCOL_FANET_H
 
-#include <protocol.h>
+#include "protocol.h"
 
 /*
  * FANET uses LoRa modulation

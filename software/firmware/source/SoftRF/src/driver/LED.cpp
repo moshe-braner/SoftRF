@@ -229,6 +229,8 @@ void LED_loop() {
   if (hw_info.model == SOFTRF_MODEL_PRIME_MK2) {
     if (hw_info.revision >= 8)
       return;    // blue LED is handled in ESP32_loop() via PMU
+    if (status_LED == SOC_UNUSED_PIN)
+      return;    // pin 4 (red LED) is used for something else
     if (settings->gnss_pins == EXT_GNSS_15_14)
       return;    // pin 14 is connected to the LED on the v0.7
     if (settings->volume != BUZZER_OFF)
@@ -321,6 +323,7 @@ void LED_loop() {
           digitalWrite(status_LED, (millis() & 0x0200)? HIGH : LOW);
       }
 #endif
+      return;
   }
 
   if (hw_info.model == SOFTRF_MODEL_HANDHELD) {   // M1
@@ -363,9 +366,11 @@ void LED_loop() {
           // or just leave it off, as the other LED shows power is on,
           // so use the separate LED to show that external power is connected:
           digitalWrite(SOC_GPIO_LED_M1_RED_PWR, digitalRead(SOC_GPIO_PIN_M1_VUSB_SEN)? HIGH : LOW);
+          digitalWrite(SOC_GPIO_LED_M1_RED,     digitalRead(SOC_GPIO_PIN_M1_VUSB_SEN)? LOW : HIGH);
       } else {
           // make the LED blink slowly if battery is low
-          digitalWrite(SOC_GPIO_LED_M1_RED_PWR, (millis() & 0x0200)? HIGH : LOW);
+          digitalWrite(SOC_GPIO_LED_M1_RED_PWR, HIGH);
+          digitalWrite(SOC_GPIO_LED_M1_RED, (millis() & 0x0200)? HIGH : LOW);
       }
       if (isValidFix()) {
           digitalWrite(SOC_GPIO_LED_M1_BLUE, LOW);   // LED_STATE_ON = LOW
@@ -374,6 +379,7 @@ void LED_loop() {
           digitalWrite(SOC_GPIO_LED_M1_BLUE, (millis() & 0x080)? HIGH : LOW);
       }
 #endif
+      return;
   }
 
   if (hw_info.model == SOFTRF_MODEL_POCKET) {   // M3
@@ -411,36 +417,58 @@ void LED_loop() {
           // make the LED blink slowly if battery is low
           digitalWrite(status_LED, (millis() & 0x0200)? HIGH : LOW);
       }
+      return;
   }
 
-  if (hw_info.model == SOFTRF_MODEL_CARD) {       // T1000E
-      status_LED = SOC_GPIO_LED_T1000_GREEN;      // was red during boot
-      digitalWrite(SOC_GPIO_LED_T1000_RED, LOW);  // switch to green, turn red off
+  if (hw_info.model == SOFTRF_MODEL_CARD          // T1000E
+  ||  hw_info.model == SOFTRF_MODEL_CARD_MK3) {   // X1
+      uint8_t red_LED;
+      if (hw_info.model == SOFTRF_MODEL_CARD) {
+          red_LED = SOC_GPIO_LED_T1000_RED;
+          status_LED = SOC_GPIO_LED_T1000_GREEN;        // was red during boot
+          digitalWrite(red_LED, LOW);                   // switch to green, turn red off
+      } else {
+          red_LED = SOC_GPIO_LED_X1_RED;
+          if (status_LED == red_LED)                    // from booting
+              digitalWrite(SOC_GPIO_LED_X1_RED, LOW);   // turn it off
+          // blue if GNSS fix, else green - turn off the other LED
+          uint8_t green_LED = SOC_GPIO_LED_X1_GREEN;
+          uint8_t blue_LED  = SOC_GPIO_LED_X1_BLUE;
+          if (isValidFix()) {
+              status_LED = blue_LED;
+              digitalWrite(green_LED, LOW);   // LED_STATE_ON = HIGH
+          } else {
+              status_LED = green_LED;
+              digitalWrite(blue_LED, LOW);
+          }
+      }
       if (ground_status >= GROUND_STATUS_NEED_MED && isValidFix()) {
           // blink red
-          digitalWrite(SOC_GPIO_LED_T1000_GREEN, LOW);
+          digitalWrite(status_LED, LOW);
           if (millis() & 0x0500)
-              digitalWrite(SOC_GPIO_LED_T1000_RED, LOW);    // pause between
+              digitalWrite(red_LED, LOW);     // pause between
           else
-              digitalWrite(SOC_GPIO_LED_T1000_RED, HIGH);   // two blinks
+              digitalWrite(red_LED, HIGH);    // two blinks
       } else if (ground_status == GROUND_STATUS_COUNTDOWN) {
-          // during countdown alternate green with red
-          if (millis() & 0x0200){
-              digitalWrite(SOC_GPIO_LED_T1000_GREEN, HIGH);
-              digitalWrite(SOC_GPIO_LED_T1000_RED,   LOW);
-          } else {
-              digitalWrite(SOC_GPIO_LED_T1000_GREEN, LOW);
-              digitalWrite(SOC_GPIO_LED_T1000_RED,   HIGH);
-          }
+              // during countdown alternate status LED with red
+              if (millis() & 0x0200){
+                  digitalWrite(status_LED, LOW);
+                  digitalWrite(red_LED, HIGH);
+              } else {
+                  digitalWrite(status_LED, HIGH);
+                  digitalWrite(red_LED, LOW);
+              }
       } else if (Battery_voltage() <= Battery_threshold() ) {
           // make the LED blink slowly if battery is low
-          digitalWrite(SOC_GPIO_LED_T1000_GREEN, (millis() & 0x0200)? HIGH : LOW);
-      } else if (! isValidFix()) {
-          // make the LED blink fast if no GPS fix
-          digitalWrite(SOC_GPIO_LED_T1000_GREEN, (millis() & 0x080)? HIGH : LOW);
+          digitalWrite(status_LED, (millis() & 0x0200)? LOW : HIGH);
+      } else if (! isValidFix() && hw_info.model == SOFTRF_MODEL_CARD) {
+          // on T1000E make the LED blink fast if no GPS fix
+          digitalWrite(status_LED, (millis() & 0x080)? HIGH : LOW);
+          // on X1 just use green LED (rather than blue) to signal no fix
       } else {
-          digitalWrite(SOC_GPIO_LED_T1000_GREEN, HIGH);   // LED_STATE_ON = HIGH
+          digitalWrite(status_LED, HIGH);
       }
+      return;
   }
 #endif
 }
