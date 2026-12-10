@@ -504,9 +504,8 @@ void Baro_loop()
 {
   if (baro_chip == NULL) return;
 
-  if (isTimeToBaroAltitude() && millis() > ref_time_ms + 500) {
+  if (isTimeToBaroAltitude()) {
 
-    /* Draft of pressure altitude and vertical speed calculation */
     Baro_altitude_cache = baro_chip->altitude();    // also fills in Baro_pressure_cache
 
     ThisAircraft.pressure_altitude = Baro_altitude_cache;
@@ -552,8 +551,8 @@ void Baro_loop()
 #endif
   }
 
-  if (isTimeToBaroTemp()) {
-    Baro_temperature_cache = baro_chip->temperature();
+  if (isTimeToBaroTemp() && millis() > ref_time_ms + 500) {
+    Baro_temperature_cache = baro_chip->temperature();  // may block for about 100 ms
     BaroTempTimeMarker = millis();
   }
 }
