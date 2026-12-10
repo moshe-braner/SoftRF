@@ -974,7 +974,7 @@ static bool add_on_lr2021_probe()
     }
     //Vtcxo = RadioLibTCXOVoltage_t::Voltage1V6; // LilyGo LR2021 module has TCXO
     //Vtcxo = RadioLibTCXOVoltage_t::VoltageNone;  // Waveshare Core2021 does not
-    radio2_pins.Vtcxo = (settings->rx2_type & 0x40)? Voltage1V6 : VoltageNone;
+    radio2_pins.Vtcxo = (settings->rx2_type & 0x40)? VoltageNone : Voltage1V6;
     Serial.print("probing for add-on LR2021 on CS=");
     Serial.print(radio2_pins.nss);
     Serial.print(" IRQ=");
@@ -1023,22 +1023,20 @@ static bool add_on_lr2021_probe()
 #endif
 }
 
-static bool lr2021_probe()
+static bool lr2021_probe()    // as primary radio
 {
-  // primary radio
   switch (hw_info.model)
   {
   case SOFTRF_MODEL_CARD_MK3:    // Seeed X1
     radio_pins.Vtcxo = RadioLibTCXOVoltage_t::Voltage1V6;
     break;
-  case SOFTRF_MODEL_PRIME_MK2:
+  //case SOFTRF_MODEL_PRIME_MK2:
+  default:
     // T-Beam with Lilygo LR2021 module on main board (has TCXO)
     // (or with any other module that can use DIO11)
-    radio_pins.Vtcxo = RadioLibTCXOVoltage_t::Voltage1V6;   // LilyGo LR2021 module has TCXO
+  //radio_pins.Vtcxo = RadioLibTCXOVoltage_t::Voltage1V6;   // LilyGo LR2021 module has TCXO
   //radio_pins.Vtcxo = RadioLibTCXOVoltage_t::VoltageNone;  // Waveshare Core2021 does not
-    break;
-   default:
-    radio_pins.Vtcxo = RadioLibTCXOVoltage_t::VoltageNone;
+    radio_pins.Vtcxo = (settings->rx2_type & 0x40)? VoltageNone : Voltage1V6;
     break;
   }
 

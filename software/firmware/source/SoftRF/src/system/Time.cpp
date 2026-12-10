@@ -215,7 +215,7 @@ void Time_loop()
     }
 #endif
 
-    if (now_ms - last_loop < 20)
+    if (now_ms - last_loop < 20)   // only run the code below once in 20 ms
         return;
     last_loop = now_ms;
 
@@ -312,43 +312,36 @@ void Time_loop()
         }
     }
 
-    bool freerun = false;
-    if (now_ms - last_utc < 11111)
-        newfix = false;   // keep on free-running
+    if (ref_time_ms > 0 && now_ms >= ref_time_ms + 1000) {
+      OurTime += 1;
+      ref_time_ms += 1000;
+    }
 
-    /* between fixes (but not before first fix): free-running clock */
-    if (! newfix) {
-        if (ref_time_ms > 0 && now_ms >= ref_time_ms + 1000) {
-          OurTime += 1;
-          ref_time_ms += 1000;
+    if (newfix) {
+      if (pps_btime_ms > 0) {
+        if (now_ms > pps_btime_ms + 1000) {
+          pps_btime_ms += 1000;
+          newtime += 1000;
         }
+      } else {   // no PPS, ignore occasional late GGA arrival time
+        static uint32_t oldtime = 0;
+        if (newtime > ref_time_ms + 30 && oldtime + 1500 > newtime && oldtime + 970 < ref_time_ms)
+            newtime = oldtime + 1000;
+        oldtime = newtime;
+      }
+      //if (ref_time_ms > 0 && newtime > ref_time_ms + 500)
+      //    OurTime += 1;
+      ref_time_ms = base_time_ms = newtime;
+    }
+
+    if (newfix == false || (last_utc != 0 && now_ms < last_utc + 11111)) {
+        // free-running, adjusted ref_time_ms based on PPS & OurTime based on millis()
         return;
     }
 
-    if (pps_btime_ms > 0) {
-      if (now_ms > pps_btime_ms + 1000) {
-        pps_btime_ms += 1000;
-        newtime += 1000;
-      }
-      //ref_time_ms = base_time_ms = newtime;  // = pps_btime_ms + ADJ_FOR_FLARM_RECEPTION
-      /* the adjusted time seems to better fit actual FLARM time slots */
-
-//if (settings->debug_flags & DEBUG_DEEPER) {
-////if ((OurTime & 0x03) == 0) {
-//int32_t diff = (int32_t)no_pps_time - (int32_t)newtime;
-//Serial.print("no-PPS error: ");
-//Serial.println(diff);
-////}
-//}
-    //} else {
-      //uint32_t last_RMC_Commit = now_ms - gnss.date.age();
-      //time_corr_neg = gnss_chip ? gnss_chip->rmc_ms : 100;
-      //ref_time_ms = base_time_ms = newtime;
-    }
-
-    ref_time_ms = base_time_ms = newtime;
-
     }   // end of if (settings->debug_flags & DEBUG_SIMULATE)
+
+    // compute UTC second from GNSS data:
 
     int yr = gnss.date.year();
     if( yr > 99)

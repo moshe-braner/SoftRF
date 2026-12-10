@@ -23,6 +23,7 @@
 #include "Baro.h"
 #include "Settings.h"
 #include "Battery.h"
+#include "../system/Time.h"
 #include "../protocol/data/NMEA.h"
 
 // including BMP180 & MPL3115A2 still hangs at probe() even with ESP32 Core 2.0.3
@@ -78,8 +79,8 @@ static float Baro_pressure_cache            = 101325;
 static float Baro_temperature_cache         = 0;
 
 static unsigned long BaroAltitudeTimeMarker = 0;
-static unsigned long BaroPresTempTimeMarker = 0;
-static float prev_pressure_altitude         = 0;
+static unsigned long BaroTempTimeMarker     = 0;
+static float prev_pressure_altitude = 0;
 
 static float Baro_VS[VS_AVERAGING_FACTOR];
 static int avg_ndx = 0;
@@ -480,7 +481,7 @@ Serial.println("baro setting up");
     Baro_altitude_cache    = baro_chip->altitude();    // also fills in Baro_pressure_cache
     //Baro_pressure_cache    = baro_chip->pressure();
     Baro_temperature_cache = baro_chip->temperature();
-    BaroPresTempTimeMarker = millis();
+    BaroTempTimeMarker = millis();
 
     ThisAircraft.pressure_altitude = prev_pressure_altitude = Baro_altitude_cache;
     BaroAltitudeTimeMarker = millis();
@@ -503,7 +504,7 @@ void Baro_loop()
 {
   if (baro_chip == NULL) return;
 
-  if (isTimeToBaroAltitude()) {
+  if (isTimeToBaroAltitude() && millis() > ref_time_ms + 500) {
 
     /* Draft of pressure altitude and vertical speed calculation */
     Baro_altitude_cache = baro_chip->altitude();    // also fills in Baro_pressure_cache
@@ -517,7 +518,7 @@ void Baro_loop()
             (int)Baro_pressure_cache,                                      /* Pascals */
             Baro_altitude_cache,                                           /* meters */
             (int) (ThisAircraft.vs * (100 / (_GPS_FEET_PER_METER * 60))),  /* cm/s   */
-            constrain((int) Baro_temperature(), -99, 98),                  /* deg. C */
+            constrain((int) Baro_temperature_cache, -99, 98),                  /* deg. C */
             1000+(int)Battery_charge());
             // - LK8000 specs say send percent instead of volts as an integer, percent+1000
       int nmealen = NMEA_add_checksum();
@@ -551,10 +552,9 @@ void Baro_loop()
 #endif
   }
 
-  if (isTimeToBaroPresTemp()) {
-    // Baro_pressure_cache was filled in by baro_chip->altitude() above
+  if (isTimeToBaroTemp()) {
     Baro_temperature_cache = baro_chip->temperature();
-    BaroPresTempTimeMarker = millis();
+    BaroTempTimeMarker = millis();
   }
 }
 

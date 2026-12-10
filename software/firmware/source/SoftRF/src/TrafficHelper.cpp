@@ -1248,7 +1248,7 @@ void save_range_stats()
             newrange[oclock] = oldrange[oclock];
             newrange_n[oclock] = oldrange_n[oclock];
         }
-        snprintf(buf, 64, "AN,%.1f,%f,%d",
+        snprintf(buf, 64, "AN,%.1f,%.3f,%d",
             (newrange_n[oclock]? exp2(newrange[oclock]) : 0.0),
             newrange[oclock],
             newrange_n[oclock]);
@@ -1268,7 +1268,7 @@ void save_range_stats()
         newrssi_ssd -= devsquared / (float) newrssi_n;   // new variance
         newrssi_ssd /= (float) newrssi_n;                // new mean_square_deviation
     //}
-    snprintf(buf, 64, "AN,%f,%f", newrssi_sum, newrssi_ssd);
+    snprintf(buf, 64, "AN,%.3f,%.3f", newrssi_sum, newrssi_ssd);
     Serial.println(buf+3);
     statsfile.println(buf+3);      // skip the "AN,"
     FlightLogComment(buf, true);   // - it will prepend LSRF, resulting in, e.g., LSRFAN,...
