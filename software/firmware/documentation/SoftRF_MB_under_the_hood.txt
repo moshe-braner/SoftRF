@@ -4,7 +4,7 @@ Preliminary Documentation for Moshe Braner's version of SoftRF
 
 By Moshe Braner
 
-This version last updated Dec 5, 2026 to fit software version MB210
+This version last updated Dec 10, 2026 to fit software version MB210
 Get the latest version here:
   https://github.com/moshe-braner/SoftRF/blob/master/software/firmware/documentation
 or direct link:
@@ -221,8 +221,7 @@ The following choices use a separate SPI bus for the add-on radio, with CLK=25, 
 (rx2_type=4) 4, 14, VP, 0 (possible on T-Beam v0.7)
     - on T-Beam v1.x pins 15,VN remain free (ext GPS rx=VN, tx=15, with PPS=0 possible if sharing reset)
 
-The radios share one SPI bus in the following choices (need to solder wires to the on-board module - see this image showing the pinout:
-https://github.com/moshe-braner/SoftRF/blob/master/software/firmware/documentation/T-beam_radio_shared_pins.jpg ):
+The radios share one SPI bus in the following choices (need to solder wires to the on-board module - see the image T-beam_radio_shared_pins.jpg in the documentation folder showing the pinout):
 (rx2_type=5) 4, VN (VP on T-Beam v0.x), 25, 0
     - can still use a buzzer on pins 14,15 and external GNSS on 13,2,VP, but not voice nor SD card
 (rx2_type=6) 4, VN (VP on T-Beam v0.x), 25, 13
@@ -234,7 +233,7 @@ https://github.com/moshe-braner/SoftRF/blob/master/software/firmware/documentati
 
 It is assumed that the IRQ will be via the radio's DIO11, which is available on the listed modules.  (On a T-Beam v0.7 pins 15 and VN are not available.)  
 
-The rx2_type setting is expressed as 2 hexadecimal digits.  Besides the codes above, can set any of the top 3 bits to signal additional preferences.  Add "20" to share the reset pin with the on-board radio rather than using the separate pin mentioned above.  (Note: that is pin "23" on the T-Beam's PCB edge.)  Add "40" if the add-on radio module has a TCXO.   The LilyGo LR2021 module has a TCXO.  The Waveshare Core2021 module does not.  And add "80" if you want to use ONLY the add-on radio module, instead of the on-board radio module.  So, for example, to use pins 4, VN, 25, 0 for an added LilyGo module instead of the on-board module, sharing the SPI bus (but not the reset pin) of the on-board radio, set rx2_type to 5+40+80 = C5 (hex).
+The rx2_type setting is expressed as 2 hexadecimal digits.  Besides the codes above, can set any of the top 3 bits to signal additional preferences.  Add "20" to share the reset pin with the on-board radio rather than using the separate pin mentioned above.  (Note: that is pin "23" on the T-Beam's PCB edge.)  Add "40" if the add-on radio module does NOT have a TCXO.   The LilyGo LR2021 module has a TCXO.  The Waveshare Core2021 module does not.  And add "80" if you want to use ONLY the add-on radio module, instead of the on-board radio module.  So, for example, to use pins 4, VN, 25, 0 for an added Core2021 module instead of the on-board module, sharing the SPI bus (but not the reset pin) of the on-board radio, set rx2_type to 5+40+80 = C5 (hex).
 
 The module also needs ground, 3.3V power, and an antenna.  The antenna can be a simple wire, about 65 mm long.  Or can install a short coaxial cable from the module to an added jack on the case (e.g., SMA, see the photos) to which one can then connect a short whip antenna, either tuned to 1090 MHz or even one that is designed for a different frequency such as the 868 or 915 MHz ISM band.  The ADS-B signals are transmitted by transponders at high power, about 1000 times stronger than FLARM signals, thus are easy to receive at the intended range even with a poor antenna. (Anything more than 15 nautical miles away - or more than 2000 meters higher - is ignored by the software.)
 

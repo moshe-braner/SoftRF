@@ -25,9 +25,9 @@
 #define VS_AVERAGING_FACTOR   3
 
 /* 3 baro sensor altitude readings per second */
-#define isTimeToBaroAltitude() ((millis() - BaroAltitudeTimeMarker) > (1000 / VS_AVERAGING_FACTOR))
-/* read pressure and temperature every 3 seconds */
-#define isTimeToBaroPresTemp() ((millis() - BaroPresTempTimeMarker) > 3000)
+#define isTimeToBaroAltitude() (millis() > BaroAltitudeTimeMarker + (1000 / VS_AVERAGING_FACTOR))
+/* read temperature every 30 seconds */
+#define isTimeToBaroTemp() (millis() > BaroTempTimeMarker + 30000)
 
 enum
 {

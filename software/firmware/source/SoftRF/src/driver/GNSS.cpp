@@ -1584,7 +1584,7 @@ const gnss_chip_ops_t ag33_ops = {
   ag33_setup,
   ag33_loop,
   ag33_fini,
-  50 /* GGA */, 60 /* RMC */    // was 90, 100
+  70 /* GGA */, 80 /* RMC */    // was 90, 100
 };
 #endif /* EXCLUDE_GNSS_AG33 */
 
