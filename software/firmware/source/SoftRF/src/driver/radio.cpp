@@ -1181,6 +1181,9 @@ int16_t add_on_rf_chip_setup()
 {
   int16_t rl_state;
 
+  if (phy2 == NULL)
+      return RADIOLIB_ERR_CHIP_NOT_FOUND;
+
   if (receive2_active) {
       rl_state = phy2->finishReceive();   // does a standby() and clearIrqStatus()
       if (rl_state != RADIOLIB_ERR_NONE) {
@@ -1354,9 +1357,13 @@ Serial.printf("sx1262 getFrequencyError() = %d Hz\r\n", rfe);
         }
 #endif
 #if defined(INCLUDE_LR11X0)
-        //if (rf_chip->type == RF_IC_LR1110) {  // not supported
-        //    return 0;
-        //}
+        if (rf_chip->type == RF_IC_LR1110
+            && modulation == RF_MODULATION_TYPE_LORA) {
+            int32_t rfe = radio_lr1110->getFrequencyError();
+//if (settings->debug_flags)
+Serial.printf("LR1110 getFrequencyError() = %d Hz\r\n", rfe);
+            return rfe;
+        }
 #endif
 #if defined(INCLUDE_LR2021)
         if (rf_chip->type == RF_IC_LR2021
@@ -1411,6 +1418,9 @@ int16_t rf_chip_setup(const rf_proto_desc_t *protocol_ptr, bool tx)
 {
   static bool prev_tx = false;
   int16_t rl_state;
+
+  if (phy == NULL)
+      return RADIOLIB_ERR_CHIP_NOT_FOUND;
 
   uint32_t time0 = millis();
 

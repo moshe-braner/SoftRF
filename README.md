@@ -55,7 +55,7 @@ DIY, multifunctional, compatible, sub-1 GHz ISM band radio based proximity aware
 
 ### What is here:
 
-Source code, and compiled binaries for [ESP32 (classic T-Beam - NOT the "Supreme"!)](https://github.com/moshe-braner/SoftRF/tree/master/software/firmware/binaries/ESP32/SoftRF) and [nRF52 (T-Echo, M1, M3, X1 & T1000-E)](https://github.com/moshe-braner/SoftRF/tree/master/software/firmware/binaries/nRF52840/SoftRF/MassStorage).  Note: a new T1000-E or X1 requires [downgrading the bootloader](https://raw.githubusercontent.com/moshe-braner/SoftRF/refs/heads/master/software/firmware/documentation/SoftRF_MB_user_guide.txt) before loading SoftRF.
+Source code (here), and [compiled binaries](https://github.com/moshe-braner/SoftRF/releases) for ESP32 (classic T-Beam - NOT the "Supreme"!) and nRF52840 (T-Echo, M1, M3, X1 & T1000-E).  Note: Binaries are now posted as ["releases"](https://github.com/moshe-braner/SoftRF/releases).  Some older version are still within [the old binaries folder](https://github.com/moshe-braner/SoftRF/tree/master/software/firmware/binaries).    Note: a new T1000-E or X1 requires [downgrading the bootloader](https://raw.githubusercontent.com/moshe-braner/SoftRF/refs/heads/master/software/firmware/documentation/SoftRF_MB_user_guide.txt) before loading SoftRF.
 <br>
 <br>
 

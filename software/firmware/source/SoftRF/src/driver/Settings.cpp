@@ -746,8 +746,8 @@ Serial.println("settings shorthand:");
 
   Adjust_Settings();
 
-  if (settings_used != STG_FILE)            // file does not exist, loaded from EEPROM or defaults
-     save_settings_to_file(false, false);  // save to file (but not EEPROM) - give something to edit
+  if (settings_used != STG_FILE)             // file does not exist, loaded from EEPROM or defaults
+      save_settings_to_file(false, false);  // save to file (but not EEPROM) - give something to edit
 }
 
 void Settings_defaults()
@@ -917,10 +917,10 @@ void Settings_defaults()
 
     settings->version = 0;        // SOFTRF_SETTINGS_VERSION will come from file
     settings->flr_adsl    = 0;    // or nudge towards cross-systems inter-operability?
-    settings->hrange      = 27;   // km
-    settings->vrange      = 20;   // 2000m
-    settings->hrange1090  = 27;   // km
-    settings->vrange1090  = 20;   // 2000m
+    settings->hrange      = 0 ;   // km
+    settings->vrange      = 0;    // in units of 100m
+    settings->hrange1090  = 0;    // km
+    settings->vrange1090  = 0;    // in units of 100m
     settings->compflash   = false;
     settings->expire      = EXPORT_EXPIRATION_TIME;   // 5 secs
     settings->pflaa_cs    = true;
@@ -1091,17 +1091,20 @@ void save_settings_to_EEPROM(bool inclusive)
 void save_settings_to_file(bool reboot, bool eeprom_fallback)
 {
   SoC->WDT_fini();
-  if (SoC->Bluetooth_ops) { SoC->Bluetooth_ops->fini(); }
+  if (eeprom_fallback) {   // but not when called from settings_setup()
+      if (SoC->Bluetooth_ops) { SoC->Bluetooth_ops->fini(); }
+  }
 #if defined(INCLUDE_EEPROM)
   if (! FS_is_mounted || use_eeprom) {
       if (use_eeprom)
           Serial.println(F("File system assumed broken"));
       else
           Serial.println(F("File system is not mounted"));
-      if (eeprom_fallback)
+      if (eeprom_fallback) {   // but not when called from settings_setup()
           save_settings_to_EEPROM(false);
-      if (! reboot && SoC->Bluetooth_ops) { SoC->Bluetooth_ops->setup(); }
-      SoC->WDT_setup();
+          if (! reboot && SoC->Bluetooth_ops) { SoC->Bluetooth_ops->setup(); }
+          SoC->WDT_setup();
+      }
       return;
   }
 #endif
@@ -1142,8 +1145,10 @@ void save_settings_to_file(bool reboot, bool eeprom_fallback)
   if (write_error && eeprom_fallback)
       save_settings_to_EEPROM(true);
 #endif
-  if (! reboot && SoC->Bluetooth_ops) { SoC->Bluetooth_ops->setup(); }
-  SoC->WDT_setup();
+  if (eeprom_fallback) {   // but not when called from settings_setup()
+      if (! reboot && SoC->Bluetooth_ops) { SoC->Bluetooth_ops->setup(); }
+      SoC->WDT_setup();
+  }
 }
 
 #endif /* FILESYS */

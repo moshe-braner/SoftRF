@@ -501,6 +501,13 @@ class LR11x0: public LRxxxx {
     */
     float getSNR() override;
 
+    // https://github.com/jgromes/RadioLib/commit/85ca30e5dddcc5c40eaaf778050408bf9e52107d
+    /*!
+      \brief Gets frequency error of the latest received packet.
+      \returns Frequency error in Hz.
+    */
+    int32_t getFrequencyError();
+
     /*!
       \brief Read the supply voltage on the Vbat pin.
       \returns \ref Supply voltage in volts.

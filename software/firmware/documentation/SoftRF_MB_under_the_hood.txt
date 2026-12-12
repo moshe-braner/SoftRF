@@ -4,7 +4,7 @@ Preliminary Documentation for Moshe Braner's version of SoftRF
 
 By Moshe Braner
 
-This version last updated Dec 10, 2026 to fit software version MB210
+This version last updated Dec 12, 2026 to fit software version MB212
 Get the latest version here:
   https://github.com/moshe-braner/SoftRF/blob/master/software/firmware/documentation
 or direct link:
@@ -30,9 +30,9 @@ band - Auto band returns as default (except on T-Beam), overwritten later when l
 
 tx_power - Only accessible via editing the settings.txt file.  2 for full transmission power (default), 1 for low power, 0 for receive-only.  Normally use "2" (which is 100 mW or less, depending on the regional legal limit and what is safe for the radio chip, and only 8 mW for relay-only mode).  Use "1" (2 mW) for short-range testing, and "0" (no transmissions) when running SoftRF as a ground station, or when carrying a second device in the same aircraft.  If you want to limit visibility to other aircraft while retaining collision avoidance (it takes two to tango), use full power, and activate "Stealth mode".  To avoid being tracked by ground stations, activate "no_track".  Both of these are in the basic settings web page on the T-Beam.  (Note: old settings.txt files may have the (still valid) setting "txpower" (not same as "tx_power") with the obsolete coding 2=off, 0=full power.)
 
-hrange - horizontal reporting range in km
+hrange - horizontal reporting range in km - the default of 0 means unlimited - suggest 27
 
-vrange - vertical reporting range in hundreds of meters
+vrange - vertical reporting range in hundreds of meters - the default of 0 means unlimited - suggest 20
 
 pointer - LED ring direction, for display such as "FLARMview". 1=track up, 2=North up
 
@@ -112,8 +112,9 @@ gain1090 - affects reception of weak and strong ADS-B signals.  The default is 0
 
 set1090 - For the LR2021, this setting currently selects the ADS-B packet filtering, with values 0,1,2,3 (look for "opt_df17" in the source code) - the default is 3.  This can be changed during the run (via PSRFS,0,set1090,x*xx).  In the future the set1090 setting may code other options, e.g., the protocol to listen to in the add-on LR2021 (currently always ADS-B ES1090).  The GNS5892 module, if installed, can also receive Mode S (but not Mode C) transponder messages.  These only report altitude, not position.  A non-directional alarm may be generated based on signal strength.  Use a nonzero value in this setting to activate processing of Mode S messages on the GNS5892.  In high traffic areas this may interfere somewhat with the processing of messages from the 868/915 MHz radio, so keep this off ("0") unless your area has a lot of Mode S traffic that lacks ADS-B output capability.  (In the USA there seem to be very few Mode-S-only aircraft, but there are more in Europe.)  The signal strength thresholds for Mode S alarms auto-calibrate over time, based on ADS-B traffic that passes close by.  Until enough data has been collected, default thresholds are used.  To clear the data and restart data collection while using the default thresholds, e.g., after changing to a different antenna, delete the "rssidist.txt" file in the flash memory.  The default thresholds can be adjusted by the value (1 to 9) given in the "set1090" setting.  A higher value means alarms will be generated for weaker signals.  This does not change the "gain" of any actual circuit, it only changes the interpretation of the RSSI numbers reported by the GNS5892.  Try "3" first unless you have a very poor antenna type or location.  The defaults have no effect once enough auto-calibrate data has been collected.  "Enough" means 100 ADS-B position samples under 1km distance.  Additional data will be collected later too.
 
-hrange1090 - horizontal reporting range for ADS-B (or GDL90_in) traffic, in km 
-vrange1090 - vertical reporting range for ADS-B (or GDL90_in) traffic, in hundreds of meters
+hrange1090 - horizontal reporting range for ADS-B (or GDL90_in) traffic, in km - the default of 0 means unlimited - suggest 27
+
+vrange1090 - vertical reporting range for ADS-B (or GDL90_in) traffic, in hundreds of meters - the default of 0 means unlimited - suggest 20
 
 strobe - if an LED or strobe is connected to the T-Beam, choose one of 4 modes:
 0 = Strobe off - never flashes
@@ -139,7 +140,7 @@ alt_udp - UDP Port for NMEA output: can choose 10111 instead of the default 1011
 
 rfc - Radio frequency correction, +- up to 30 KHz, for sx1276 only.  Only accessible via editing the settings.txt file.  Only use this if you have reliable information (e.g., from OGN ground stations) telling you that your device is a bit off-frequency.
 
-rfe - this is not a "setting", it only reports a measurement of the average radio frequency error, in KHz, measured in a receiver, relative to another device that transmits.  This only works in the FANET protocol on the LR2021, on the sx1276 it also works in the FSK modes: Latest, ADS-L, OGNTP, PAW.  It does not work on the sx1262 nor the LR1110.  It is best to sample for several minutes.  While sampling, the running average rfe is reported in the serial output, and on the T-Beam also in the status web page (but not the settings page).  If you save the settings, you can later read the rfe in the settings.txt file.  When SoftRF is started it does NOT read the previous rfe value from the settings file, instead it start an independent new measurement.
+rfe - this is not a "setting", it only reports a measurement of the average radio frequency error, in KHz, measured in a receiver, relative to another device that transmits.  This only works in the FANET protocol, except on the sx1276 it also works in the FSK modes: Latest, ADS-L, OGNTP, PAW.  It does not seem to work on the sx1262, and has not yet been tested on the LR1110.  It is best to sample for several minutes.  While sampling, the running average rfe is reported in the serial output, and on the T-Beam also in the status web page (but not the settings page).  If you save the settings, you can later read the rfe in the settings.txt file.  When SoftRF is started it does NOT read the previous rfe value from the settings file, instead it start an independent new measurement.
 
 gnss_pins - GNSS module connection: the default (0) is the internal GNSS.  If an external one is connected, use this setting to specify which pins it is connected to.  Values: 0=Internal, 1=pins 39 & 4, 2=pins 13 & 2, 3=pins 15 & 14.  See the section about connecting other hardware.
 

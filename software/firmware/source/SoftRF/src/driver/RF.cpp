@@ -214,7 +214,6 @@ static void calc_txpower()
 {
   tx_power = 2;   /* 2 dBm is minimum for RFM95W on PA_BOOST pin */
 
-
   if (RF_FreqPlan.Plan == RF_BAND_AUTO)
       return;
 
@@ -237,6 +236,9 @@ static void calc_txpower()
   if (settings->relay >= RELAY_ONLY) {
       if (tx_power > 8)  tx_power = 8;
   }
+
+  if (rf_chip == NULL)
+      return;
 
   if (rf_chip->type == RF_IC_LR1110 || rf_chip->type == RF_IC_LR2021) {
 #if 1
@@ -1175,7 +1177,7 @@ byte RF_setup(void)
       } else {
           Serial.println("set up FLR rx & tx + ADSB rx");
       }
-      dual_protocol == RF_FLR_ADSB;
+      dual_protocol = RF_FLR_ADSB;
   }
   if (settings->rf_protocol==RF_PROTOCOL_ADSL && settings->altprotocol==RF_PROTOCOL_ADSB_1090) {
       if (settings->flr_adsl) {
@@ -1183,7 +1185,7 @@ byte RF_setup(void)
       } else {
           Serial.println("set up ADSL rx & tx + ADSB rx");
       }
-      dual_protocol == RF_ADSL_ADSB;
+      dual_protocol = RF_ADSL_ADSB;
   }
   if (settings->rf_protocol==RF_PROTOCOL_FANET && settings->altprotocol==RF_PROTOCOL_ADSL) {
       dual_protocol = RF_FANET_FLR;
