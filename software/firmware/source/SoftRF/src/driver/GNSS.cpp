@@ -127,60 +127,65 @@ bool nmea_handshake(const char *req, const char *resp, bool skipline)
     return rval;
   }
 
-  // clean any leftovers
-  Serial_GNSS_In.flush();
-
-  while (Serial_GNSS_In.available() > 0) { Serial_GNSS_In.read(); }
+  if (req != NULL) {
+    // clean any leftovers
+    Serial_GNSS_In.flush();
+    while (Serial_GNSS_In.available() > 0) { Serial_GNSS_In.read(); }
+  }
 
   unsigned long start_time = millis();
   unsigned long timeout_ms = (req == NULL ? 3000 : 2000) ;
 
   while ((millis() - start_time) < timeout_ms) {
 
-    while (Serial_GNSS_In.read() != '\n' && (millis() - start_time) < timeout_ms) { yield(); }
-
-    delay(5);
-
-    /* wait for pause after NMEA burst */
-    if (req && Serial_GNSS_In.available() > 0) {
-      continue;
-    } else {
-      /* send request */
-      if (req) {
-        Serial_GNSS_Out.write((uint8_t *) req, strlen(req));
-        GNSS_FLUSH();
-      }
-
-      /* skip first line when expected response contains 2 of them */
-      if (skipline) {
-        start_time = millis();
-        while (Serial_GNSS_In.read() != '\n' && (millis() - start_time) < timeout_ms) { yield(); }
-      }
-
-      int i=0;
-      char c;
-
-      /* take response into buffer */
-      while ((millis() - start_time) < timeout_ms) {
-
-        c = Serial_GNSS_In.read();
-
-        if (isPrintable(c) || c == '\r' || c == '\n') {
-          if (i >= sizeof(GNSSbuf)) break;
-          GNSSbuf[i++] = c;
-        } else {
-          /* ignore */
+    if (req != NULL) {
+      while (Serial_GNSS_In.read() != '\n' && (millis() - start_time) < timeout_ms) { yield(); }
+      delay(5);
+      /* wait for pause after NMEA burst */
+      if (req[0] != '\0') {
+        if (Serial_GNSS_In.available() > 0) {
           continue;
+        } else {
+          /* send request */
+          Serial_GNSS_Out.write((uint8_t *) req, strlen(req));
+          GNSS_FLUSH();
         }
-
-        if (c == '\n') break;
-      }
-
-      if (!strncmp((char *) &GNSSbuf[0], resp, strlen(resp))) {
-        rval = true;
-        break;
       }
     }
+
+    /* skip first line when expected response contains 2 of them */
+    if (skipline) {
+      start_time = millis();
+      while (Serial_GNSS_In.read() != '\n' && (millis() - start_time) < timeout_ms) { yield(); }
+    }
+
+    int i=0;
+    char c;
+
+    /* take response into buffer */
+    while ((millis() - start_time) < timeout_ms) {
+
+      c = Serial_GNSS_In.read();
+
+      if (isPrintable(c) || c == '\r' || c == '\n') {
+        if (i >= sizeof(GNSSbuf)) break;
+        GNSSbuf[i++] = c;
+      } else {
+        /* ignore */
+        continue;
+      }
+
+      if (c == '\n') break;
+
+      yield();
+    }
+
+    if (!strncmp((char *) &GNSSbuf[0], resp, strlen(resp))) {
+      rval = true;
+      break;
+    }
+
+    yield();
   }
 
   return rval;
@@ -188,7 +193,7 @@ bool nmea_handshake(const char *req, const char *resp, bool skipline)
 
 static gnss_id_t generic_nmea_probe()
 {
-  return nmea_handshake(NULL, "$G", false) ? GNSS_MODULE_NMEA : GNSS_MODULE_NONE;
+  return nmea_handshake("", "$G", false) ? GNSS_MODULE_NMEA : GNSS_MODULE_NONE;
 }
 
 static bool generic_nmea_setup()
@@ -1401,41 +1406,56 @@ const gnss_chip_ops_t at65_ops = {
 #endif /* EXCLUDE_GNSS_AT65 */
 
 #if !defined(EXCLUDE_GNSS_AG33)
-static gnss_id_t ag33_probe()
-{
-  // try and ensure the GPS is awake:
-  delay(250);
-  Serial_GNSS_Out.write("\r\n$PAIR002*38\r\n"); /* Powers on the GNSS system */
-  delay(250);
-
-  /* Firmware version request */
-  if (nmea_handshake("$PAIR021*39\r\n", "$PAIR001,021", false))
-      return GNSS_MODULE_AG33;
-
-  // if failed, try one more time:
-  delay (250);
-  Serial_GNSS_Out.write("\r\n$PAIR002*38\r\n");
-  delay(250);
-  return nmea_handshake("$PAIR021*39\r\n", "$PAIR001,021", false) ?
-                        GNSS_MODULE_AG33 : GNSS_MODULE_NMEA;
-}
 
 extern const gnss_chip_ops_t ag33_ops;
 
-#define AG33_WAKE_US  600
-
 /* On the T1000-E the AG33 chip mostly sleeps and does not hear commands */
 /* Wake the chip's CPU with CR LF, then send cmd inside its listen window. */
-static void ag33_send(const char *cmd)
+#define AG33_WAKE_US  600
+static void ag33_send(const char *cmd, bool clear_response=true)
 {
   Serial_GNSS_Out.write("\r\n");
   GNSS_FLUSH();                    // nRF52 Uart::flush() waits for TX end
   delayMicroseconds(AG33_WAKE_US);
   Serial_GNSS_Out.write(cmd);
+  Serial_GNSS_Out.write("\r\n");
   GNSS_FLUSH();
-  delay(250);
-  while (Serial_GNSS_In.available() > 0) { Serial_GNSS_In.read(); }
-  // TBD: check the responses from the AG33
+  if (clear_response) {
+      delay(250);
+      while (Serial_GNSS_In.available() > 0) { Serial_GNSS_In.read(); }
+      // TBD: check the responses from the AG33
+  }
+}
+
+static gnss_id_t ag33_probe()
+{
+  for (int i=0; i<3; i++) {
+
+      // try and ensure the GPS is awake:
+      ag33_send("$PAIR002*38");   /* Powers on the GNSS system */
+
+      /* wait for pause after NMEA burst */
+      unsigned long start_time = millis();
+      while (millis() - start_time < 3000) {
+          if (Serial_GNSS_In.read() != '\n') {
+              yield();
+              continue;
+          }
+          delay(1);   // AG33 is outputting at 115 kbaud
+          if (Serial_GNSS_In.available() > 0)
+              continue;
+      }
+
+      /* send request */
+      ag33_send("$PAIR021*39", false);   /* Firmware version request */
+      if (nmea_handshake(NULL, "$PAIR001,021", false))  // check for first line of response
+          return GNSS_MODULE_AG33;
+
+      // if failed, try two more times
+      delay(250);
+  }
+
+  return GNSS_MODULE_NMEA;
 }
 
 static bool ag33_setup()
@@ -1443,9 +1463,9 @@ static bool ag33_setup()
 #if !defined(EXCLUDE_LOG_GNSS_VERSION)
   int i=0;
   char c;
-  unsigned long timeout_ms = 2000 ;
+  unsigned long timeout_ms = 2000;
 
-  while (Serial_GNSS_In.available() > 0) { Serial_GNSS_In.read(); }
+  while (Serial_GNSS_In.available() > 0) { Serial_GNSS_In.read(); yield(); }
 
   unsigned long start_time = millis();
 
@@ -1454,16 +1474,17 @@ static bool ag33_setup()
     if (c == '\n') break;
   }
 
-  Serial_GNSS_Out.write("$PAIR021*39\r\n");
+  ag33_send("$PAIR021*39");   /* Firmware version request */
 
   start_time = millis();
 
+  // skip over the first response line $PAIR001,021,0*38\r\n
   while ((millis() - start_time) < timeout_ms) {
     c = Serial_GNSS_In.read();
     if (c == '\n') break;
   }
 
-  /* take response into buffer */
+  /* take response (second line) into buffer */
   while ((millis() - start_time) < timeout_ms) {
 
     c = Serial_GNSS_In.read();
@@ -1497,43 +1518,34 @@ static bool ag33_setup()
   delay(250);
 #endif
 
-  // Serial_GNSS_Out.write("$PAIR002*38\r\n"); /* Powers on the GNSS system */
-  // delay(250);
-
-#if 0
-  // test why RMC is missing with SoftRF Tool over BLE (other software is fine)
-  Serial_GNSS_Out.write("$PAIR100,2,0*39\r\n"); /* NMEA 3.01 */ delay(250);
-  Serial_GNSS_Out.write("$PAIR400,0*22\r\n");   /* No DGPS   */ delay(250);
-#else
   /* NMEA 0183 V4.10 and SBAS DGPS are enabled by default */
-#endif
 
   if (settings->band == RF_BAND_IN) {
     /* GPS + GLONASS + Galileo + NAVIC  + QZSS */
-    ag33_send("$PAIR066,1,1,1,0,1,1*3B\r\n");
+    ag33_send("$PAIR066,1,1,1,0,1,1*3B");
   } else {
     /* GPS + GLONASS + Galileo + BeiDou + QZSS */
-    ag33_send("$PAIR066,1,1,1,1,1,0*3B\r\n");
+    ag33_send("$PAIR066,1,1,1,1,1,0*3B");
   }
 
-  ag33_send("$PAIR062,0,1*3F\r\n");   /* GGA 1s */
-  ag33_send("$PAIR062,4,1*3B\r\n");   /* RMC 1s */
+  ag33_send("$PAIR062,0,1*3F");   /* GGA 1s */
+  ag33_send("$PAIR062,4,1*3B");   /* RMC 1s */
 
-  ag33_send("$PAIR062,1,0*3F\r\n");   /* GLL OFF */
+  ag33_send("$PAIR062,1,0*3F");   /* GLL OFF */
   if ((settings->nmea_g | settings->nmea2_g) & NMEA_G_GSA)
-      ag33_send("$PAIR062,2,1*3D\r\n"); /* GSA 1s */
+      ag33_send("$PAIR062,2,1*3D"); /* GSA 1s */
   else
-      ag33_send("$PAIR062,2,0*3C\r\n"); /* GSA OFF */
+      ag33_send("$PAIR062,2,0*3C"); /* GSA OFF */
   if ((settings->nmea_g | settings->nmea2_g) & NMEA_G_GSV)
-      ag33_send("$PAIR062,3,4*39\r\n");   /* GSV 4s */
+      ag33_send("$PAIR062,3,4*39");   /* GSV 4s */
   else
-      ag33_send("$PAIR062,3,0*3D\r\n");   /* GSV OFF */
+      ag33_send("$PAIR062,3,0*3D");   /* GSV OFF */
   if ((settings->nmea_g | settings->nmea2_g) & NMEA_G_GST)
-      ag33_send("$PAIR062,8,1*37\r\n");   /* GST 1s */
+      ag33_send("$PAIR062,8,1*37");   /* GST 1s */
   else
-      ag33_send("$PAIR062,8,0*36\r\n");   /* GST OFF */
-  ag33_send("$PAIR062,5,0*3B\r\n");   /* VTG OFF */
-  ag33_send("$PAIR062,6,0*38\r\n");   /* ZDA OFF */
+      ag33_send("$PAIR062,8,0*36");   /* GST OFF */
+  ag33_send("$PAIR062,5,0*3B");   /* VTG OFF */
+  ag33_send("$PAIR062,6,0*38");   /* ZDA OFF */
   //delay(250);
 
   /*
@@ -1550,15 +1562,15 @@ static bool ag33_setup()
    * dynamic range and vertical acceleration at different flight phases
    * (for example, hovering and cruising)
    */
-  ag33_send("$PAIR080,0*2E\r\n"); /* Normal Mode */
+  ag33_send("$PAIR080,0*2E"); /* Normal Mode */
 
   // https://github.com/lyusupov/SoftRF/commit/7b4ad4d61907eefd49c72efa2e9590b04c83e721
-  ag33_send("$PAIR154,0*26\r\n");     /* RLM OFF */
+  ag33_send("$PAIR154,0*26");     /* RLM OFF */
 
 #if 0
   if (hw_info.model == SOFTRF_MODEL_CARD) {
     /* Synchronizes PPS pulse with NMEA */
-    ag33_send("$PAIR751,1*24\r\n");
+    ag33_send("$PAIR751,1*24");
 
     ag33_ops.gga_ms = 350;
     ag33_ops.rmc_ms = 360;
@@ -1575,7 +1587,7 @@ static void ag33_loop()
 
 static void ag33_fini()
 {
-  Serial_GNSS_Out.write("$PAIR003*39\r\n"); /* Powers off the GNSS system */
+  ag33_send("$PAIR003*39"); /* Powers off the GNSS system */
   delay(250);
 }
 
@@ -1888,16 +1900,19 @@ byte GNSS_setup() {
   gnss_chip = (gnss_id == GNSS_MODULE_NMEA ? &generic_nmea_ops : gnss_chip);
 
 #if defined(ARDUINO_ARCH_NRF52)
-  // for models without a PPS connection, if missed identifying the chip type,
-  // switch to the real thing, to adjust the GGA & RMC timing assumptions
+  // for models without a PPS connection, or with assumed known chip type,
+  // if missed identifying the chip type, switch to the real thing,
+  // to adjust the GGA & RMC timing assumptions
   if (gnss_id == GNSS_MODULE_NMEA) {
-      if (hw_info.model == SOFTRF_MODEL_CARD) {
+      if (hw_info.model == SOFTRF_MODEL_CARD || hw_info.model == SOFTRF_MODEL_CARD_MK3) {
           gnss_chip = &ag33_ops;
           gnss_id = GNSS_MODULE_AG33;
-      } else if (hw_info.model == SOFTRF_MODEL_POCKET
+          Serial.println("- but assuming AG33");
+      } else if (hw_info.model == SOFTRF_MODEL_POCKET || hw_info.model == SOFTRF_MODEL_BADGE
                  || hw_info.model == SOFTRF_MODEL_HANDHELD) {
           gnss_chip = &at65_ops;
           gnss_id = GNSS_MODULE_AT65;
+          Serial.println("- but assuming AT65");
       }
   }
 #endif
