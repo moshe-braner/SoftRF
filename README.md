@@ -5,9 +5,10 @@ DIY, multifunctional, compatible, sub-1 GHz ISM band radio based proximity aware
 [User Guide](https://github.com/moshe-braner/SoftRF/blob/master/software/firmware/documentation/SoftRF_MB_user_guide.txt)
 <br>
 
-### <span style="color:red">Important Notice:</span>
+### Important Notice:
 
-<p>This repository has been cleaned up using git filter-repo to drastically reduce the storage size.  Binaries now are only posted as ["releases"](https://github.com/moshe-braner/SoftRF/releases).  If you have forked or cloned it in the past you will need to do that over again.  Do not merge from here into an old clone!</p>
+This repository has been cleaned up on December 15, 2026 using git filter-repo to drastically reduce the storage size.  Binaries now are only posted as ["releases"](https://github.com/moshe-braner/SoftRF/releases).  If you have forked or cloned this repository in the past you will need to do that over again.  Do not merge from here into an old clone!  All the commit SHAs have changed.  But the history remains.
+<br>
 
 <p><img src="https://github.com/moshe-braner/SoftRF/blob/master/software/firmware/documentation/T-Beam_MB149_.jpg"></p>
 
@@ -60,22 +61,18 @@ DIY, multifunctional, compatible, sub-1 GHz ISM band radio based proximity aware
 
 ### What is here:
 
-Source code (here), and [compiled binaries](https://github.com/moshe-braner/SoftRF/releases), for ESP32 (classic T-Beam - NOT the "Supreme"!) and nRF52840 (T-Echo, M1, M3, X1 & T1000-E).  Note: Binaries are now posted as ["releases"](https://github.com/moshe-braner/SoftRF/releases).  The old binaries folder has been removed.  Note: a new T1000-E or X1 requires [downgrading the bootloader](https://raw.githubusercontent.com/moshe-braner/SoftRF/refs/heads/master/software/firmware/documentation/SoftRF_MB_user_guide.txt) before loading SoftRF.  More information on firmware installation is [here](https://github.com/moshe-braner/SoftRF/refs/heads/master/software/firmware/documentation/README-binaries.md).
-<br>
+Source code (here), and [compiled binaries](https://github.com/moshe-braner/SoftRF/releases), for ESP32 (classic T-Beam - NOT the "Supreme"!) and nRF52840 (T-Echo, M1, M3, X1 & T1000-E).  Note: Binaries are now posted as ["releases"](https://github.com/moshe-braner/SoftRF/releases).  The old binaries folder has been removed.  Note: a new T1000-E or X1 requires [downgrading the bootloader](https://raw.githubusercontent.com/moshe-braner/SoftRF/refs/heads/master/software/firmware/documentation/SoftRF_MB_user_guide.txt) before loading SoftRF.  More information on firmware installation is [here](https://github.com/moshe-braner/SoftRF/blob/master/software/firmware/documentation/README-binaries.md).
 <br>
 
 [Documentation files](https://github.com/moshe-braner/SoftRF/tree/master/software/firmware/documentation).
-<br>
 <br>
 
 Modified version of [SkyView](https://github.com/moshe-braner/SoftRF/tree/master/software/firmware/binaries/ESP32/SkyView)
 <br>
 [SkyStrobe](https://github.com/moshe-braner/SoftRF/tree/master/software/firmware/binaries/ESP32/SkyStrobe) - a controller for a visibility strobe (and more)
 <br>
-<br>
 
 For discussions join the [SoftRF Community](https://groups.google.com/g/softrf_community).
-<br>
 <br>
 
 For additional info see also [Lyusupov's repository](https://github.com/lyusupov/SoftRF) from which this version was originally forked.

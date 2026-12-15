@@ -52,9 +52,10 @@ To install SoftRF (once the device has the bootloader version 6.1.1):
           - connect from https://skysignals.app/mysoftrf/flasher.html (which can also downgrade the bootloader)
           - or connect from https://skysignals.app/mysoftrf and click "enter DFU"
           - or send it the NMEA sentence $PSRFC,DFU*2F
-   A virtual storage device labeled TECHOBOOT, T1000-E, X1 or ThinknodeM1/3 will then appear in your "File manager".
 
-4. Drag the downloaded firmware file by your pointing device and drop it into the virtual disk that opened. Wait until the file transfer is complete, the virtual disk will disappear as the device reboots.
+4. A virtual storage device labeled TECHOBOOT, T1000-E, X1 or ThinknodeM1/3 will then appear in your "File manager".
+
+5. Drag the downloaded firmware file by your pointing device and drop it into the virtual disk that opened. Wait until the file transfer is complete, the virtual disk will disappear as the device reboots.
 
 <br>
 
