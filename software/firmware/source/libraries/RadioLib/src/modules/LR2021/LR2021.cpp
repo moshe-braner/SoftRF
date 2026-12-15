@@ -748,7 +748,9 @@ int16_t LR2021::modSetup(uint32_t freq, uint8_t modem) {
     this->setRfSwitchTable(pins, table);
   }
 
-  state = setFrequency(freq);
+  //bool skipCalibration = false;
+  bool skipCalibration = (this->warmStart == RADIOLIB_BEGIN_HOT);  // MB:
+  state = setFrequency(freq, skipCalibration);
   return(state);
 }
 
