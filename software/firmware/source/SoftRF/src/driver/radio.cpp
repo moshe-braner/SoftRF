@@ -766,7 +766,9 @@ static int16_t lr2021_begin_ook(bool add_on)
 
 uint32_t time0 = millis();
 
-    OOKcfg.frequency = prev_frequency = current_frequency = 1090000000;
+    OOKcfg.frequency = 1090000000;
+    if (! add_on)
+        prev_frequency = current_frequency = 1090000000;
     OOKcfg.bitRate = 2000000;
     OOKcfg.receiverBandwidth = 3076000;
     OOKcfg.power = -9;
@@ -1589,12 +1591,7 @@ Serial.println(millis()-time0);
 #if defined(INCLUDE_LR2021)
     case RF_MODULATION_TYPE_PPM:   // OOK, for ADS-B ES1090
 
-    if (prev_ook) {
-
-        if (current_frequency != prev_frequency)
-            rf_chip_setfreq();                   // otherwise will be done in begin()
-
-    } else {
+    if (! prev_ook) {
 
 //if (re_set) {
 //Serial.println("...calling rf_chip_begin(re_set)");
