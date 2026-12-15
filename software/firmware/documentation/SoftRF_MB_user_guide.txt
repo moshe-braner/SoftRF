@@ -3,7 +3,7 @@ Basic Documentation for Moshe Braner's version of SoftRF
 
 By Moshe Braner
 
-This version last updated Dec. 7, 2026 to fit software version MB210
+This version last updated Dec. 15, 2026 to fit software version MB212
 The latest version of this document is always here:
   https://github.com/moshe-braner/SoftRF/blob/master/software/firmware/documentation
 or direct link:
@@ -178,7 +178,7 @@ The T-Beam often arrives from the factory with some version of SoftRF already in
 
 Note: if the board has the "RC9" version of SoftRF, do not update the firmware via WiFi.  There is a bug in that version.  It will fail!  Use the USB method (later in this section) for the initial update of SoftRF.  After that, it will be possible to update the firmware to later versions via WiFi.
 
-If the T-Beam board arrives with other software, e.g., "Meshtastic", or after a failed WiFi update, one may need to install SoftRF via the USB jack.  Follow the instructions here: https://github.com/moshe-braner/SoftRF/tree/master/software/firmware/binaries/README.md#esp32 - substituting the  .bin file for the desired version of the software (e.g., from here: https://github.com/moshe-braner/SoftRF/tree/master/software/firmware/binaries/ESP32/SoftRF ) instead of the original SoftRF.ino.bin file.  A ZIP file with the other 3 small .bin files needed, and more detailed instructions, is available here: 
+If the T-Beam board arrives with other software, e.g., "Meshtastic", or after a failed WiFi update, one may need to install SoftRF via the USB jack.  Follow the instructions here:  https://github.com/moshe-braner/SoftRF/refs/heads/master/software/firmware/documentation/README-binaries.md - substituting the .bin file for the desired version of the software (e.g., from here: https://github.com/moshe-braner/SoftRF/releases ) instead of the original SoftRF.ino.bin file.  A ZIP file with the other 3 small .bin files needed, and more detailed instructions, is available here: 
 https://github.com/moshe-braner/SoftRF/tree/master/software/app/Flashing
 You will need a PC running Windows, that can recognize the USB interface inside the T-Beam as a virtual serial port.  The copy of Windows 10 on my laptop did that as-is.  If it does not, you need to find and install "driver" software that fits the USB hardware inside the T-Beam.  Once the T-Beam shows up as a "COM port" (e.g., COM5) on the PC's device manager that hurdle is passed.  Then you need to download and run the software (mentioned in the instructions) from Expressif, the makers of the ESP32 chips.  It is not very intuitive to use, follow the written info, including the image: you must set the memory addresses as shown.  And select the right COM port.  If it goes horribly wrong the T-Beam may appear dead (won't boot any more), but so far I've always managed to bring it back to life with repeated attempts with that utility software.
 
@@ -450,8 +450,7 @@ which happens to be a FLARM-like sentence describing a nearby aircraft.  GNSS da
 
 The external device can be a dedicated display for traffic data, for example:
   https://github.com/lyusupov/SoftRF/wiki/SkyView-EZ
-(and my github repository includes an improved version of the firmware for SkyView:
-  https://github.com/moshe-braner/SoftRF/tree/master/software/firmware/binaries/ESP32/SkyView
+(and my github repository includes an improved version of the firmware for SkyView).
 
 Alternatively, the external device can be a glide computer, such as the ILEC SN10, or an e-reader, phone or tablet running the XCsoar or Tophat software.  In some cases such a device benefits from SoftRF also sending position (GNSS) data, e.g., XCsoar or Tophat on an e-reader which does not have GNSS hardware.
 
@@ -573,8 +572,8 @@ Note: if your T-Beam currently has the "RC9" version of SoftRF, do not update th
 
 Here are step by step instructions for OTA firmware update:
 
-* Download the .zip file with the most recent firmware.  My version is here:
-  https://github.com/moshe-braner/SoftRF/tree/master/software/firmware/binaries/ESP32/SoftRF
+* Download the .zip file with the most recent firmware from:
+    https://github.com/moshe-braner/SoftRF/releases
 
 * Unzip the firmware file, the actual firmware file has the suffix .bin and its size is about 1.7 megabytes.
 
@@ -623,7 +622,7 @@ Updating the firmware on the T-Echo, M1, M3, T1000-E or X1
 
 These devices include a "bootloader" which makes it easy to update the firmware:
 * Download an appropriate version of SoftRF firmware, from here:
-https://github.com/moshe-braner/SoftRF/tree/master/software/firmware/binaries/nRF52840/SoftRF/MassStorage
+    https://github.com/moshe-braner/SoftRF/releases
 * Unzip the file and make sure you now have a .uf2 file.
 * Connect the SoftRF device to your PC by means of a USB cable
 * Enter "DFU mode", using the procedure that fits your device:

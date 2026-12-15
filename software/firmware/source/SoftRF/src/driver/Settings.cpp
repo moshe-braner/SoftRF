@@ -627,10 +627,14 @@ void Adjust_Settings()
   if (hw_info.model == SOFTRF_MODEL_PRIME_MK2
          && settings->rx2_type != ADSB_RX_NONE && settings->rx2_type < 0x80) {
       // ADS-B reception via external or add-on device
-      if (settings->rf_protocol == RF_PROTOCOL_ADSB_1090)
+      if (settings->rf_protocol == RF_PROTOCOL_ADSB_1090) {
           settings->rf_protocol = RF_PROTOCOL_LATEST;
-      if (settings->altprotocol == RF_PROTOCOL_ADSB_1090)
+Serial.println("changing protocol to Latest");
+      }
+      if (settings->altprotocol == RF_PROTOCOL_ADSB_1090) {
           settings->altprotocol == RF_PROTOCOL_NONE;
+Serial.println("changing altprotocol to none");
+      }
   } else if (hw_info.model == SOFTRF_MODEL_PRIME_MK2 || hw_info.model == SOFTRF_MODEL_CARD_MK3) {
       // ADS-B reception as protocol not external device
       // for PRIME_MK2 this assumes the radio chip is an LR2021
@@ -638,6 +642,7 @@ void Adjust_Settings()
       if (settings->rf_protocol == RF_PROTOCOL_ADSB_1090 && settings->altprotocol != RF_PROTOCOL_NONE) {
           settings->rf_protocol = settings->altprotocol;
           settings->altprotocol = RF_PROTOCOL_ADSB_1090;
+Serial.println("moving ADS-B to altprotocol");
       }
       if (hw_info.model == SOFTRF_MODEL_CARD_MK3)
           settings->rx2_type = ADSB_RX_NONE;         // the LR2021 is the primary radio
