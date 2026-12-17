@@ -54,10 +54,11 @@ int16_t PhysicalLayer::transmit(const char* str, uint8_t addr) {
   return(transmit(reinterpret_cast<uint8_t*>(const_cast<char*>(str)), strlen(str), addr));
 }
 
-int16_t PhysicalLayer::transmit(const uint8_t* data, size_t len, uint8_t addr) {
+int16_t PhysicalLayer::transmit(const uint8_t* data, size_t len, uint8_t addr, RadioLibTime_t timeout) {
   (void)data;
   (void)len;
   (void)addr;
+  (void)timeout;
   return(RADIOLIB_ERR_UNSUPPORTED);
 }
 
