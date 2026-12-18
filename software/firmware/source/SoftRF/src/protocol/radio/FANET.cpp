@@ -29,7 +29,7 @@
 #include "protocol.h"
 #include <TimeLib.h>
 
-#include "../../../SoftRF.h"
+#include "../../SoftRF.h"
 #include "../../TrafficHelper.h"
 #include "../../Wind.h"
 #include "../../driver/RF.h"

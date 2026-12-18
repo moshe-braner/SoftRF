@@ -448,7 +448,10 @@ static bool PMU_probe() {
 
 static void ESP32_setup()
 {
+  ESP_LOGI(TAG, "SoftRF started");   // this does not appear, why?
+
 #if defined(CONFIG_IDF_TARGET_ESP32)
+  ESP_LOGI(TAG, "CONFIG_IDF_TARGET_ESP32");
   // pull up the NSS pin of the T-Beam's on-board radio as early as possible
   // - otherwise it may interfere with the add-on radio, if any
   pinMode(SOC_GPIO_PIN_SS, INPUT_PULLUP);  // 18
@@ -463,6 +466,7 @@ static void ESP32_setup()
   // seems that the radio's busy pin (!) can also cause problems for an SD card on same SPI bus?
   //pinMode(25, INPUT_PULLUP);
   //pinMode(36, INPUT_PULLUP);
+  ESP_LOGI(TAG, "early pinMode() done");
 #endif
 
 #if !defined(SOFTRF_ADDRESS)
@@ -478,7 +482,7 @@ static void ESP32_setup()
      * nothing.
      */
 
-    ESP_LOGI(TAG, "Use base MAC address which is stored in BLK0 of EFUSE");
+    ESP_LOGI(TAG, "Use base MAC address which is stored in BLK0 of EFUSE");   // does appear
     chipmacid = ESP.getEfuseMac();
   } else {
     if (memcmp(efuse_mac, null_mac, 6) == 0) {

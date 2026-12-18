@@ -28,7 +28,7 @@
 #include "protocol.h"
 #include <TimeLib.h>
 
-#include "../../../SoftRF.h"
+#include "../../SoftRF.h"
 #include "../../TrafficHelper.h"
 #include "../../driver/RF.h"
 #include "../../driver/GNSS.h"

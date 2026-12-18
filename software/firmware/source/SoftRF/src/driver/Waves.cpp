@@ -5,7 +5,7 @@
 #if !defined(EXCLUDE_VOICE)
 #if defined(ESP32)
 
-#include "../../SoftRF.h"
+//#include "../SoftRF.h"
 #include "../system/SoC.h"
 #include "Filesys.h"
 #include "Voice.h"

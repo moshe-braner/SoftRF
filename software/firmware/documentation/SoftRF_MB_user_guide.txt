@@ -3,7 +3,7 @@ Basic Documentation for Moshe Braner's version of SoftRF
 
 By Moshe Braner
 
-This version last updated Dec. 15, 2026 to fit software version MB212
+This version last updated Dec. 18, 2026 to fit software version MB214
 The latest version of this document is always here:
   https://github.com/moshe-braner/SoftRF/blob/master/software/firmware/documentation
 or direct link:
@@ -621,8 +621,10 @@ See similar instructions with screen shots here: https://github.com/lyusupov/Sof
 Updating the firmware on the T-Echo, M1, M3, T1000-E or X1
 
 These devices include a "bootloader" which makes it easy to update the firmware:
+* Find out which version of the bootloader / SoftDevice is on your device, 6.1.1 or 7.3.0.
 * Download an appropriate version of SoftRF firmware, from here:
     https://github.com/moshe-braner/SoftRF/releases
+* Make sure you have the file named ...v6 or ...v7 to fit your bootloader / SoftDevice!
 * Unzip the file and make sure you now have a .uf2 file.
 * Connect the SoftRF device to your PC by means of a USB cable
 * Enter "DFU mode", using the procedure that fits your device:
@@ -632,13 +634,19 @@ These devices include a "bootloader" which makes it easy to update the firmware:
          (see short video here: https://github.com/lyusupov/SoftRF/wiki/Card-Edition.-Quick-start )
     - on the X1, quickly connect the USB cable twice while holding the button pressed
          (see short video here: https://github.com/lyusupov/SoftRF/wiki/Card-Edition-Mark-III.-Quick-start )
-    - or, for any of these devices, connect from https://skysignals.app/mysoftrf/update.html
+    - on a T1000-E or X1 with the upgrade to bootloader 2.6 (along with SoftDevice 7.3),
+         connect to a computer via a USB cable, press and hold the button as the device starts,
+         and keep holding for 3 seconds until the "drive" appears on the computer
+    - or, for any of these devices, connect from https://skysignals.app/mysoftrf and click "enter DFU"
     - or, on any device, from a terminal program connected via USB or Bluetooth, send it the NMEA sentence
          $PSRFC,DFU*2F
     (the last 2 methods are available only after SoftRF version MB202+ is already installed)
 * A virtual mass storage device labeled TECHOBOOT, T1000-E, X1 or ThinknodeM1/3 will then appear in your computer.
 * Drag the .uf2 firmware file and drop it into the window showing the virtual drive contents.
 * Wait until the file transfer is complete, it takes about 30 seconds.  The window will disappear and the device will normally reboot itself.
+
+See further instructions here:
+https://github.com/moshe-braner/SoftRF/blob/master/software/firmware/documentation/README-binaries.md
 
 See similar instructions here:
 https://github.com/lyusupov/SoftRF/blob/master/software/firmware/binaries/README.md#nrf52840

@@ -24,7 +24,7 @@
 
 #include "protocol.h"
 
-#include "../../../SoftRF.h"
+#include "../../SoftRF.h"
 #include "../../TrafficHelper.h"
 #include "../../Wind.h"
 #include "../../system/Time.h"

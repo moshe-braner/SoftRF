@@ -18,7 +18,7 @@
 
 #include <RadioLib.h>
 
-#include "../../../SoftRF.h"
+//#include "../../SoftRF.h"
 #include "../../system/SoC.h"
 #include "../../system/Time.h"
 #include "../../driver/Settings.h"

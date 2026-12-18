@@ -27,7 +27,7 @@ void WiFi_fini()    {}
 #include <FS.h>
 #include <TimeLib.h>
 
-#include "../../SoftRF.h"
+//#include "../SoftRF.h"
 #include "../system/OTA.h"
 #include "GNSS.h"
 #include "Settings.h"

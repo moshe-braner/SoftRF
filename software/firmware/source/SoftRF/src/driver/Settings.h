@@ -20,7 +20,7 @@
 #ifndef SETTINGS_H
 #define SETTINGS_H
 
-#include "../../SoftRF.h"
+//#include "../SoftRF.h"
 #include "../system/SoC.h"
 #include "../protocol/data/NMEA.h"
 

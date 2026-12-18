@@ -4,7 +4,7 @@ Preliminary Documentation for Moshe Braner's version of SoftRF
 
 By Moshe Braner
 
-This version last updated Dec 12, 2026 to fit software version MB212
+This version last updated Dec 18, 2026 to fit software version MB214
 Get the latest version here:
   https://github.com/moshe-braner/SoftRF/blob/master/software/firmware/documentation
 or direct link:
@@ -693,4 +693,6 @@ There are some issues with the Thinknode M1 still being worked on: buzzer and bu
 
 COMPILING SOFTRF
 
-At this time I compile it under Ubuntu 20.04 using the Arduino IDE verion 1.8.16.  For the T-Beam I use the ESP32 board support version 2.0.3.  (Later versions make binaries that are too large.)  If you use any other versions, especially of the ESP32 support, expect to spend some time fixing library incompatibilities.  Compile with 160 MHz processor, 80 MHz DIO flash, Minimal SPIFFS, and PSRAM enabled.  The current binary fills 94% of the available space, and compiling for the ESP32S3 would run out of space (due to larger libraries), which is why S3 devices are not supported.  For the nRF52 binaries (for T-Echo, M1, M3 and T1000-E) I use the Adafruit nRF52 board support version 1.2.0.
+I now compile SoftRF using PlatformIO.  See the platformio.ini file for details.  The current binary for the T-Beam fills 98% of the available space, and compiling for the ESP32S3 would run out of space (due to larger libraries needed), which is why S3 devices are not supported at this time.
+
+Until recently I compiled it under Ubuntu 20.04 using the Arduino IDE verion 1.8.16.  It may still be possible to do that with the current source code, with the included SoftRF.ino stub.  For the T-Beam I used the ESP32 board support version 2.0.3.  (Later versions make binaries that are too large.)  If you use any other versions, especially of the ESP32 support, expect to spend some time fixing library incompatibilities.  Compile with 160 MHz processor, 80 MHz DIO flash, Minimal SPIFFS, and PSRAM enabled.  Using 2.0.3, the binary for the T-Beam filled 94% of the available space.  Compiling for the ESP32S3 would require version 2.0.17 or higher, and run out of space.  For the nRF52 binaries (for T-Echo, M1, M3 and T1000-E) I used the Adafruit nRF52 board support version 1.2.0.  On Arduino can only compile for the nRF52 bootloader and SoftDevice version 6.1.1.

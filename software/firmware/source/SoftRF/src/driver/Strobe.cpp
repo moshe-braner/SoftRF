@@ -17,7 +17,7 @@
  */
 
 #include "../system/SoC.h"
-#include "../../SoftRF.h"
+#include "../SoftRF.h"
 
 #if defined(EXCLUDE_STROBE)
 void  Strobe_setup()       {}

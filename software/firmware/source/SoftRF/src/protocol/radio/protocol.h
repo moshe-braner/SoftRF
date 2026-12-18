@@ -21,7 +21,7 @@
 #ifndef PROTOCOL_H
 #define PROTOCOL_H
 
-#include "../../../SoftRF.h"
+#include "../../SoftRF.h"
 
 enum
 {

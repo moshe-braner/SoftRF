@@ -21,7 +21,7 @@
 
 #define SOC_UNUSED_PIN 255
 
-#include "../../SoftRF.h"
+#include "../SoftRF.h"
 //#include "../platform/ESP8266.h"
 #include "../platform/ESP32.h"
 //#include "../platform/RPi.h"

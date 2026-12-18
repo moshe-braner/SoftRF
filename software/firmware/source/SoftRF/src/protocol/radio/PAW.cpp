@@ -20,7 +20,7 @@
 
 #include "protocol.h"
 
-#include "../../../SoftRF.h"
+#include "../../SoftRF.h"
 #include "../../TrafficHelper.h"
 #include "../../driver/RF.h"
 #include "../../driver/Settings.h"

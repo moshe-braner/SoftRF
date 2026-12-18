@@ -37,7 +37,7 @@ void  Voice_loop()        {}
 void  Voice_fini()        {}
 #else
 
-#include "../../SoftRF.h"
+//#include "../SoftRF.h"
 #include "Voice.h"
 #include "Buzzer.h"
 #include "Strobe.h"
