@@ -161,7 +161,7 @@ bool sx1276_probe()
 #endif
       radio_sx1276->warmStart = RADIOLIB_BEGIN_COLD;
   int state = radio_sx1276->beginFSK(FSKcfg);
-  (void)radio_sx1276->setCRC(0);
+  (void)radio_sx1276->setCRC(false);
   if (state == RADIOLIB_ERR_NONE) {
     //Serial.println(F("Found sx1276"));
   } else {
@@ -183,8 +183,8 @@ static int16_t sx1276_begin(const rf_proto_desc_t *protocol_ptr)
   case RF_MODULATION_TYPE_LORA:
     rl_state = radio_sx1276->begin(LORAcfg);
     if (rl_state != RADIOLIB_ERR_NONE)
-    rl_state = radio_sx1276->explicitHeader();    // <<< not in physical layer
-    //radio_sx1276->setCrcFiltering(false);       // <<< this function is only for LORA (?), only in sx127x
+    rl_state = radio_sx1276->explicitHeader();     // (now in physical layer)
+    (void) radio_sx1276->setCrcFiltering(false);  // <<< this function is only for LORA (?), only in sx127x
               // <<< may or may not need to restore this for compatibility with later radio types?
     break;
   //case RF_MODULATION_TYPE_2FSK:
@@ -196,8 +196,9 @@ static int16_t sx1276_begin(const rf_proto_desc_t *protocol_ptr)
                                               // >>> RadioLib has 0 as default but does not set it for FSK?
                                               //       - actually called from SX1276::beginFSK()
     //radio_sx1276->setAFC(true);             // default is false
-    //radio_sx1276->setCRC(0);                  // this is what Pawel calls <<< not in physical layer
-    //radio_sx1276->fixedPacketLengthMode(pkt_size);    // <<< not in physical layer
+    //radio_sx1276->setCRC(0);                  // this is what Pawel calls - now in physical layer
+    //radio_sx1276->fixedPacketLengthMode(pkt_size);    // now in physical layer
+    (void)radio_sx1276->setCrcFiltering(false);
     break;
   }
 
@@ -281,15 +282,15 @@ static int16_t sx1262_begin(const rf_proto_desc_t *protocol_ptr)
     rl_state = radio_sx1262->begin(LORAcfg);
     if (rl_state != RADIOLIB_ERR_NONE)
           return rl_state;
-    rl_state = radio_sx1262->explicitHeader();    // <<< not in physical layer
+    rl_state = radio_sx1262->explicitHeader();    // (now in physical layer)
     break;
   //case RF_MODULATION_TYPE_2FSK:
   default:
     rl_state = radio_sx1262->beginFSK(FSKcfg);
     if (rl_state != RADIOLIB_ERR_NONE)
           return rl_state;
-    //rl_state = radio_sx1262->fixedPacketLengthMode(pkt_size);  // <<< not in physical layer
-    //rl_state = radio_sx1262->setCRC(0);   // (0,0)             // <<< not in physical layer
+    //rl_state = radio_sx1262->fixedPacketLengthMode(pkt_size);  // now in physical layer
+    //rl_state = radio_sx1262->setCRC(0);   // (0,0)             // now in physical layer
     break;
   } 
 
@@ -523,15 +524,15 @@ static int16_t lr1110_begin(const rf_proto_desc_t *protocol_ptr)
     rl_state = radio_lr1110->begin(LORAcfg);
     if (rl_state != RADIOLIB_ERR_NONE)
           return rl_state;
-    rl_state = radio_lr1110->explicitHeader();    // <<< not in physical layer
+    rl_state = radio_lr1110->explicitHeader();    // (now in physical layer)
     break;
   //case RF_MODULATION_TYPE_2FSK:
   default:
     rl_state = radio_lr1110->beginGFSK(FSKcfg);
     if (rl_state != RADIOLIB_ERR_NONE)
           return rl_state;
-    //rl_state = radio_lr1110->fixedPacketLengthMode(pkt_size);  // <<< not in physical layer
-    //rl_state = radio_lr1110->setCRC(0);                        // <<< not in physical layer
+    //rl_state = radio_lr1110->fixedPacketLengthMode(pkt_size);  // now in physical layer
+    //rl_state = radio_lr1110->setCRC(0);                        // now in physical layer
     rl_state = radio_lr1110->disableAddressFiltering();
 
 #if 0
@@ -1105,7 +1106,7 @@ static int16_t lr2021_begin(const rf_proto_desc_t *protocol_ptr)
     rl_state = radio_lr2021->setGain(0);  // 1 to 13, where 13 is highest gain, 0 to enable AGC
     rl_state = radio_lr2021->setRxBoostedGainMode(7);   // 0 (disabled) to 7 (maximum boost)
 
-    radio_lr2021->explicitHeader();    // <<< not in physical layer
+    radio_lr2021->explicitHeader();    // now in physical layer but call from here
 
     break;
     // end of case LORA
@@ -1134,8 +1135,8 @@ static int16_t lr2021_begin(const rf_proto_desc_t *protocol_ptr)
     rl_state = radio_lr2021->setRxBoostedGainMode(7);   // 0 (disabled) to 7 (maximum boost)
 
     rl_state = radio_lr2021->disableAddressFiltering();
-    //rl_state = radio_lr2021->fixedPacketLengthMode(pkt_size);  // <<< not in physical layer
-    //rl_state = radio_lr2021->setCRC(0);                        // <<< not in physical layer
+    //rl_state = radio_lr2021->fixedPacketLengthMode(pkt_size);  // now in physical layer
+    //rl_state = radio_lr2021->setCRC(0);                        // now in physical layer
 
     break;   // end of case FSK
 
@@ -1257,6 +1258,10 @@ int16_t add_on_rf_chip_setup()
 }
 #endif  // ADD_ON_RADIO
 
+
+#if 0
+// radio-specific calls from when these were not available in the physical layer
+
 void rf_chip_setRxBandwidth(uint32_t bw)
 {
 #if defined(INCLUDE_SX127X)
@@ -1341,6 +1346,9 @@ void rf_chip_setCRC(uint8_t len)
 #endif
 }
 
+#endif
+
+// this is still not in the physical layer:
 int32_t rf_chip_getFrequencyError(uint8_t modulation)
 {
 #if defined(INCLUDE_SX127X)
@@ -1353,8 +1361,15 @@ int32_t rf_chip_getFrequencyError(uint8_t modulation)
         if (rf_chip->type == RF_IC_SX1262
             && modulation == RF_MODULATION_TYPE_LORA) {
             int32_t rfe = radio_sx1262->getFrequencyError();
-//if (settings->debug_flags)
+if (settings->debug_flags)
 Serial.printf("sx1262 getFrequencyError() = %d Hz\r\n", rfe);
+/*
+if (settings->debug_flags) {
+uint8_t b[3] = { 0 };
+int16_t st = radio_sx1262->readRegister(0x076B, b, 3);
+Serial.printf("st=%d raw=%02X %02X %02X\r\n", st, b[0], b[1], b[2]);
+}
+*/
             return rfe;
         }
 #endif
@@ -1362,7 +1377,7 @@ Serial.printf("sx1262 getFrequencyError() = %d Hz\r\n", rfe);
         if (rf_chip->type == RF_IC_LR1110
             && modulation == RF_MODULATION_TYPE_LORA) {
             int32_t rfe = radio_lr1110->getFrequencyError();
-//if (settings->debug_flags)
+if (settings->debug_flags)
 Serial.printf("LR1110 getFrequencyError() = %d Hz\r\n", rfe);
             return rfe;
         }
@@ -1524,8 +1539,8 @@ Serial.println(tx);
               phy->setPreambleLength(preamble_size_rx);
       }
       */
-    } else if (protocol_ptr->modulation_type == RF_MODULATION_TYPE_LORA) {
-      //phy->explicitHeader();    // <<< not in physical layer
+    // } else if (protocol_ptr->modulation_type == RF_MODULATION_TYPE_LORA) {
+      //phy->explicitHeader();    // now in physical layer, but called from begin()
       // <<< work around a bug that clobbered the header type on each tx
       // <<< can remove this once RadioLib is updated to 8.x
     }
@@ -1575,9 +1590,17 @@ if (settings->debug_flags & 0x20) {
 Serial.print("begin(LORA) duration ms: ");
 Serial.println(millis()-time0);
 }
-#if 0
-    //rl_state = phy->setCRC(0);  // <<< Linar does - but begin() does setCRC(2) - which is correct?
-    // <<< not in physical layer
+#if 1
+    // allow testing effect of LORA CRC
+    if (settings->debug_flags & 0x20000000) {
+        (void)phy->setCRC((uint8_t) 0);    // now in physical layer
+    } else {
+        (void)phy->setCRC((uint8_t) 2);    // RadioLib default
+#if defined(INCLUDE_SX127X)
+        if (rf_chip->type == RF_IC_SX1276)
+            (void)radio_sx1276->setCrcFiltering(true);
+#endif
+    }
 #else
     // allow testing effect of LORA CRC
     if (settings->debug_flags & 0x20000000)
@@ -1638,8 +1661,8 @@ Serial.printf("begin(OOK) duration ms: %d (%d + %d + %d)\r\n", millis()-time0, t
         if (fdev != cached_fdev)
             rl_state = phy->setFrequencyDeviation(fdev);
         if (bw != cached_bw) {
-#if 0
-            rl_state = phy->setRxBandwidth(bw);    // not in physical layer
+#if 1
+            rl_state = phy->setRxBandwidth(bw);    // now in physical layer
 #else
             rf_chip_setRxBandwidth(bw);
 #endif
@@ -1696,9 +1719,9 @@ uint32_t time4 = millis();
 
 //Serial.print("fixedPacketLengthMode(): ");
 //Serial.println(pkt_size);
-#if 0
-    //rl_state = phy->fixedPacketLengthMode(pkt_size);  // <<< not in physical layer
-    //rl_state = phy->setCRC(0);                        // <<< not in physical layer
+#if 1
+    rl_state = phy->fixedPacketLengthMode(pkt_size);  // now in physical layer
+    rl_state = phy->setCRC((uint8_t) 0);              // now in physical layer
 #else
     rf_chip_fixedPacketLengthMode(pkt_size);
     rf_chip_setCRC(0);
