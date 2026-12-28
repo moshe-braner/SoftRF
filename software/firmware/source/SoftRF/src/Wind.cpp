@@ -817,6 +817,7 @@ void project_this(container_t *this_aircraft)
     uint32_t interval;
     float c, s;
     bool report = false;
+    bool odd_interval;
     int proj_type = 0;
 
     /* don't project this aircraft more often than every 600 ms */
@@ -833,6 +834,12 @@ void project_this(container_t *this_aircraft)
     interval = gnsstime_ms - old_gnsstime;
     //old_gnsstime = gnsstime_ms;
     //time_to_project_course = gnsstime_ms + 600;
+    if (interval < 996 || interval > 1004) {
+        odd_interval = true;
+        finterval = (0.001f * (float) interval);
+    } else {
+        odd_interval = false;
+    }
 
     static uint32_t time_to_report = 0;
     if (gnsstime_ms > time_to_report) {
@@ -859,7 +866,6 @@ void project_this(container_t *this_aircraft)
     this_aircraft->heading = heading;
 
     /* also compute ground-reference turn rate */
-    finterval = (0.001f * (float) interval);
     if (interval <= 5500) {
       this_aircraft->projtime_ms = gnsstime_ms - (interval >> 1);
             /* midway between the 2 time points */
@@ -869,7 +875,10 @@ void project_this(container_t *this_aircraft)
           course_change -= 360.0f;
       else if (course_change < -180.0f)
           course_change += 360.0f;
-      gturnrate = course_change / finterval;
+      if (odd_interval)
+          gturnrate = course_change / finterval;
+      else
+          gturnrate = course_change;
       if (fabs(gturnrate) <  2.0f)  gturnrate = 0.0;
       if (fabs(gturnrate) > 50.0f)  gturnrate = 0.0;
       if (interval < 1400 && this_aircraft->turnrate != 0.0 /* && gturnrate != 0.0 */ ) {
@@ -957,7 +966,10 @@ void project_this(container_t *this_aircraft)
       else if (heading_change < -180.0f)
           heading_change += 360.0f;
       //interval = gnsstime_ms - this_aircraft->prevtime_ms;
-      aturnrate = heading_change / finterval;
+      if (odd_interval)
+          aturnrate = heading_change / finterval;
+      else
+          aturnrate = heading_change;
       if (fabs(aturnrate) <  2.0f)  aturnrate = 0.0;        /* ignore inaccurate data */
       if (fabs(aturnrate) > 50.0f)  aturnrate = 0.0;        /* ignore implausible data */
     }
@@ -1119,8 +1131,8 @@ void project_that(container_t *fop)
     float gs_ns, gs_ew, windangle;  // as_ns, as_ew
     float as_ns, as_ew;
     int16_t ns, ew;
-    bool report = false;
 
+    bool report = false;
     static uint32_t time_to_report = 0;
     if (millis() > time_to_report) {
         time_to_report = millis() + 2300;
@@ -1320,12 +1332,18 @@ To compute the correct air-reference circling path:
       if (heading > 270.0f)  heading_change -= 360.0f;
       else heading_change += 360.0f;
     }
-    uint32_t interval = 0;
+    uint32_t interval = 1000;
     if (fop->gnsstime_ms > fop->prevtime_ms) {
         interval = fop->gnsstime_ms - fop->prevtime_ms;
         fop->projtime_ms = fop->gnsstime_ms - (interval >> 1);  /* midway between the 2 time points */
     }
-    aturnrate = heading_change / (0.001f * (float) interval);
+    if (interval > 995 && interval < 1005) {
+        aturnrate = heading_change;
+    } else if (interval > 1995 && interval < 2005) {
+        aturnrate = heading_change * 0.5f;
+    } else {
+        aturnrate = heading_change / (0.001f * (float) interval);
+    } 
     if (fabs(aturnrate) > 50.0f)  aturnrate = 0.0;        /* ignore implausible data */
     if (fabs(aturnrate) <  2.0f)  aturnrate = 0.0;        /* ignore inaccurate data */
     if (interval < 1400 && fop->turnrate != 0) {
@@ -1411,8 +1429,12 @@ To compute the correct air-reference circling path:
 float Estimate_Climbrate(void)
 {
     float alt_change = ThisAircraft.altitude - ThisAircraft.prevaltitude;
-    float interval = 0.001f * (ThisAircraft.gnsstime_ms - ThisAircraft.prevtime_ms);
-    float climbrate = alt_change / interval;
+    uint32_t interval = ThisAircraft.gnsstime_ms - ThisAircraft.prevtime_ms;
+    float climbrate;
+    if (interval < 996 || interval > 1004)
+        climbrate = alt_change / (0.001f * (float) interval);
+    else
+        climbrate = alt_change;
     climbrate *= (_GPS_FEET_PER_METER * 60.0f);                 /* feet per minute */
     if (fabs(climbrate) > 4000.0f)  climbrate = avg_climbrate;  /* ignore implausible data */
     if (fabs(climbrate) <  100.0f)  climbrate = 0.0;            /* ignore inaccurate data */

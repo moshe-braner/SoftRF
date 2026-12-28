@@ -24,6 +24,7 @@
 #include "../../TrafficHelper.h"
 #include "../../driver/RF.h"
 #include "../../driver/Settings.h"
+#include "../../system/Time.h"
 
 // this is the ADS-L O-Band LDR protocol:
 
@@ -123,8 +124,10 @@ bool p3i_decode(void *p3i_pkt, container_t *this_aircraft, ufo_t *fop)
 
   fop->addr_type = (fop->addr >= 0xFF0000? ADDR_TYPE_FLARM : ADDR_TYPE_ICAO);
 
-  fop->timestamp = (uint32_t) this_aircraft->timestamp;
-  fop->gnsstime_ms = millis();
+  fop->timestamp = (uint32_t) RF_time;    // this_aircraft->timestamp;
+  fop->gnsstime_ms = ref_time_ms;         // <<< was millis();
+  if (millis() - ref_time_ms < 200)
+      fop->gnsstime_ms -= 1000;     // making assumptions about how PAW devices behave
 
   fop->latitude = pkt->latitude;
   fop->longitude = pkt->longitude;

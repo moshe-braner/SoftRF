@@ -56,6 +56,7 @@ typedef struct mmstruct {
     uint8_t  frame;     // DF
     uint8_t  type;      // TC
     uint8_t  sub;       // subtype
+  //uint8_t  tflag;     // position is for now (0) or 200 ms after PPS (8)
     uint8_t  fflag;     // odd/even
     bool     is_jet;
 } mm_t;
@@ -947,7 +948,7 @@ static void update_traffic_position(int index)
     cip->rssi      = mm.rssi;
     cip->timestamp    = OurTime;
     cip->positiontime = OurTime;
-    cip->gnsstime_ms  = millis();
+    cip->gnsstime_ms  = millis();   // or if(mm.tflag) gnsstime_ms = ref_time_ms + 200
     Traffic_Update(cip);
 
 /* also send data out via NMEA */
@@ -959,6 +960,18 @@ if (settings->debug_flags & DEBUG_ADSB) {
     NMEAOutD();
   }
 }
+#if 1
+if (settings->nmea_d || settings->nmea2_d) {
+  if (settings->debug_flags & DEBUG_LEGACY) {
+    /* fields interpreted in packet */
+    snprintf_P(NMEABuffer, sizeof(NMEABuffer),
+      PSTR("$PSADX,%ld,%ld,%d,%06X,%.6f,%.6f,%.0f\r\n"),
+      cip->timestamp, cip->gnsstime_ms, cip->gnsstime_ms - ref_time_ms,
+      cip->addr, cip->latitude, cip->longitude, cip->altitude);
+    NMEAOutD();
+  }
+}
+#endif
 
     // relay some traffic - only if we are airborne
     if ((settings->rf_protocol == RF_PROTOCOL_LATEST || settings->rf_protocol == RF_PROTOCOL_ADSL)
@@ -1385,8 +1398,8 @@ Serial.println((uint32_t)fo1090.altitude);
 
     // prepare to decode lat/lon
 
+  //mm.tflag = (msg[6] & 0x8);
     mm.fflag = ((msg[6] & 0x4) >> 2);
-    //tflag = msg[6] & 0x8;
     mm.cprlat = ((msg[6]&3) << 15) | (msg[7] << 7) | (msg[8] >> 1);
     mm.cprlon = ((msg[8]&1) << 16) | (msg[9] << 8) | msg[10];
 
