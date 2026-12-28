@@ -2087,10 +2087,12 @@ void list_logs()
 {
 #if defined(USE_SD_CARD)
     if (SD_is_mounted) {
+        SoC->WDT_fini();    // otherwise can get WDT crash if listing many files
         //closeSDlog();
         //closeNMEAlog();
         // - only close logs before download or deletion or shutdown
         list_files(LIST_SD_LOGS);
+        SoC->WDT_setup();
     } else {
         list_files(LIST_SPIFFS_LOGS);
     }
@@ -2137,6 +2139,7 @@ void doClearLogs()
 void doClearSD(bool allfiles)
 {
 #if defined(USE_SD_CARD)
+    SoC->WDT_fini();    // otherwise can get WDT crash if clearing many files
     closeFlightLog();
     if (allfiles) {
         closeSDlog();
@@ -2206,6 +2209,7 @@ void doClearSD(bool allfiles)
     snprintf_P ( buf, 148, PSTR("<h3>Moved %d files & deleted %d</h3>%s"),
                                      nmoved, ndeleted, home);
     server.send(200, texthtml, buf);
+    SoC->WDT_setup();
 #endif
 }
 
