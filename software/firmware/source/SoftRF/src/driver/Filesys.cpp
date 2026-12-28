@@ -311,7 +311,11 @@ uint32_t FILESYS_free_kb()
 
 #if defined(ARDUINO_ARCH_NRF52)
 
-void Filesys_setup() {}   // nothing needs to be done, fatfs was already mounted in SoC setup
+void Filesys_setup() {
+  // FATFS was already mounted in SoC setup
+  if (! FILESYS.exists("/logs"))
+      FILESYS.mkdir("/logs");
+}
 
 // get free space in FATFS
 uint32_t FILESYS_free_kb()

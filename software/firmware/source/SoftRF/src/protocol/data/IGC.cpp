@@ -363,6 +363,7 @@ char clean_igc_char(char c)
 {
     if (c >= 0x2D && c <= 0x5B)
       return c;        // for efficiency
+    // not allowed: $*,!\^~
     if (c >= 0x20 && c <= 0x7E && c != 0x24 &&
         c != 0x2A && c != 0x2C && c != 0x21 &&
         c != 0x5C && c != 0x5E && c != 0x7E) {
@@ -773,7 +774,7 @@ void makeFlightLogName()
     if (PSRAMbuf)
         basename = "/";
 #else
-    String basename = "/";  // BASEPATH;
+    String basename = "/logs/";  // FATFS BASEPATH;
 #endif
     basename += buf;
     int flightnum = 1;
@@ -852,11 +853,9 @@ bool writeIGCHeader()
     snprintf(buf, 80, "HFRFWFIRMWAREVERSION: %s\r\n", SOFTRF_FIRMWARE_VERSION);
     //Serial.print(buf);
     igc_file_append_nonconst(buf);
-#if defined(ESP32)
-    igc_file_append_const("HFRHWHARDWAREVERSION: T-Beam\r\n");
-#elif defined(ARDUINO_ARCH_NRF52)
-    igc_file_append_const("HFRHWHARDWAREVERSION: T-Echo\r\n");
-#endif
+    snprintf(buf, 80, "HFRHWHARDWAREVERSION: %s\r\n", hw_info.device_name);
+    //Serial.print(buf);
+    igc_file_append_nonconst(buf);
     //igc_file_append_const("HFGPSRECEIVER: Generic\r\n");
     if (baro_chip != NULL) {
         strcpy(buf, "HFPRSPRESSALTSENSOR: Bosch,BME280,9163m\r\n");
@@ -1368,7 +1367,7 @@ void MD5_test()
 #if defined(ESP32)
     String filename = "/logs/";   // SD_BASEPATH;
 #else
-    String filename = "/";  // BASEPATH;
+    String filename = "/logs/";   // FATFS BASEPATH;
 #endif
     filename += "TEST.TXT";
     File file = IGCFILESYS.open(filename.c_str(), FILE_READ);
