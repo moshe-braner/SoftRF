@@ -309,7 +309,7 @@ static void init_stgdesc()
   stgcomment[STG_EPD_UNITS]  = "0=metric 1=imperial 2=mixed";
   stgcomment[STG_EPD_VMODE]  = "0=status 1=radar 2=text ...";
   stgcomment[STG_EPD_IDPREF] = "0=reg 1=tail 2=model 3=type, 4=hex";
-  stgcomment[STG_EPD_AGHOST] = "0=off 1=auto 2=2min 3=5min";
+  stgcomment[STG_EPD_AGHOST] = "0=screensaver 1=auto 2=2min 3=5m 4=10m";
 #endif
   stgcomment[STG_AUTO_SOS]   = "0=off 1=manual 2=auto";
 

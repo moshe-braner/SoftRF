@@ -222,26 +222,13 @@ static bool ADB_is_open         = false;
   #endif /* USE_ADAFRUIT_MSC */
 #endif /* CONFIG_TINYUSB_MSC_ENABLED */
 
+// >>> if we ever support the S3, this needs work:
+ui_settings_t ui_settings;
+ui_settings_t *ui;
+
 // file system object from SdFat
 FatFileSystem fatfs;
 
-ui_settings_t ui_settings;
-/* = {
-    .units        = UNITS_METRIC,
-    .zoom         = ZOOM_MEDIUM,
-    .protocol     = PROTOCOL_NMEA,
-    .rotate       = ROTATE_0,
-    .orientation  = DIRECTION_TRACK_UP,
-    .adb          = DB_NONE,
-    .epdidpref    = ID_TYPE,
-    .vmode        = VIEW_MODE_STATUS,
-    .voice        = VOICE_OFF,
-    .aghost       = ANTI_GHOSTING_OFF,
-    .filter       = TRAFFIC_FILTER_OFF,
-    .team         = 0
-}; */
-
-ui_settings_t *ui;
 uCDB<FatFileSystem, File> ucdb(fatfs);
 
 #if CONFIG_TINYUSB_MSC_ENABLED

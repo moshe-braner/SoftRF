@@ -448,7 +448,7 @@ typedef struct Settings {
 #define NMEA_T_PFLAJ (NMEA_T + 2)
 #define NMEA_T_PFLAM (NMEA_T + 4)
 #define NMEA_T_FNNGB (NMEA_T + 8)
-#define NMEA_T_FNF   (NMEA_T + 16)
+//#define NMEA_T_FNF   (NMEA_T + 16)  // not used, FNF is activated by incoming NMEA sentences
 #define NMEA_T_ALL   (NMEA_T + NMEA_ALL)
 
 #define NMEA_S 0x200

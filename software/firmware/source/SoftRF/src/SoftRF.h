@@ -35,6 +35,7 @@
 #include <raspi/raspi.h>
 #endif /* RASPBERRY_PI */
 
+// the version label ("MB2xx") is now set from platformio.ini
 #if !defined(SOFTRF_FIRMWARE_VERSION)
 #error SOFTRF_FIRMWARE_VERSION not defined
 #endif
@@ -43,7 +44,7 @@
 
 #define ENTRY_EXPIRATION_TIME  30 /* seconds - was 17 - NMEA export limited further by 'expire' setting */
 #define NONDIR_EXPIRATION       5 /* seconds */
-#define EXPORT_EXPIRATION_TIME  5 /* seconds - PFLAA export cutoff - default value for 'expire' setting */
+#define EXPORT_EXPIRATION_TIME 10 /* seconds - PFLAA export cutoff - default value for 'expire' setting */
 #define ENTRY_RELAY_TIME       15 /* seconds - in normal mode, how often to relay same aircraft */
 #define RELAY_ONLY_TIME         2 /* seconds - in relay-only mode, how often to relay same aircraft */
 #define ANY_RELAY_TIME          5 /* seconds - in normal mode, how often to relay any aircraft */

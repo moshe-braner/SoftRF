@@ -3,7 +3,7 @@ Basic Documentation for Moshe Braner's version of SoftRF
 
 By Moshe Braner
 
-This version last updated Dec. 18, 2026 to fit software version MB214
+This version last updated Dec. 28, 2026 to fit software version MB215
 The latest version of this document is always here:
   https://github.com/moshe-braner/SoftRF/blob/master/software/firmware/documentation
 or direct link:
@@ -34,7 +34,7 @@ On appropriate hardware, SoftRF can send traffic (and position) data out via WiF
 
 What can FLARM do that SoftRF cannot?
 
-The more advanced PowerFLARM units can listen to FLARM signals via two antennas for more complete coverage.  SoftRF is a DIY project requiring construction (other than perhaps the T-Echo), while FLARM is available off the shelf from an established company.  But that comes at a significant monetary price.
+The more advanced PowerFLARM units can listen to FLARM signals via two antennas for more complete coverage.  SoftRF is a DIY project requiring software installation and even construction (at least with the T-Beam), while FLARM is available off the shelf from an established company.  But that comes at a significant monetary price.
 
 What can my version of SoftRF do that the mainline version cannot?
 
@@ -47,7 +47,7 @@ And recent version of my SoftRF can also be configured to:
 
 What can the mainline version of SoftRF do that my version cannot?
 
-The main branch of SoftRF offers compiled binaries for a wide variety of hardware platforms.  So far my version has only been compiled for just a few hardware devices. It can in theory be compiled for other hardware, but that is not a quick and easy thing to do.  I have concentrated on the "T-Beam" hardware because I believe it is the best choice at this time: is includes all the components one might want, integrated into a single board, including a holder for a 18650 size lithium cell, charger circuit, GNSS module, an ISM-band (900 MHz) radio, and a WiFi- and Bluetooth-capable CPU plus nonvolatile flash memory and additional volatile PSRAM.  The T-Beam is also suitable for connecting other hardware to it, such as an SD card adapter, a pizeo buzzer, audio amplifier for voice warnings, a strobe, an alternative GNSS module, or an ADS-B receiver module.  Note: only the plain "T-Beam" is supported, not the "T-Beam Supreme".  And recently my version has expanded to support several NRF52-based hardware models beyond the T-Echo, including the M1, M3 and T1000E (see below).
+The main branch of SoftRF offers compiled binaries for a wide variety of hardware platforms.  So far my version has only been compiled for just a few hardware devices. It can in theory be compiled for other hardware, but that is not a quick and easy thing to do.  I have concentrated on the "T-Beam" hardware because I believe it is the best choice at this time: is includes all the components one might want, integrated into a single board, including a holder for a 18650 size lithium cell, charger circuit, GNSS module, an ISM-band (900 MHz) radio, and a WiFi- and Bluetooth-capable CPU plus nonvolatile flash memory and additional volatile PSRAM.  The T-Beam is also suitable for connecting other hardware to it, such as an SD card adapter, a pizeo buzzer, audio amplifier for voice warnings, a strobe, an alternative GNSS module, or an ADS-B receiver module.  Note: only the plain "T-Beam" is supported, not the "T-Beam Supreme".  And recently my version has expanded to support several NRF52-based hardware models beyond the T-Echo, including the M1, M3, T1000E and X1 (see below).
 
 
 HISTORY
@@ -70,7 +70,7 @@ HOW TO USE SOFTRF
 
 Hardware choices
 
-At this time my version of SoftRF runs specifically on certain devices with "system on a chip" CPU.  Namely the device from the LilyGo (TTGO) company they call the "T-Beam" (not the "T-Beam Supreme"), and also several NRF52840-based devices including the LilyGo T-Echo and T-Echo Plus, the Thinknode M1 and M3, the Sensecap T1000-E (not the T1000-A) and the Meshtracker X1. The T-Beam and T-Echo are also called the "Prime Mark II" and "Badge" editions of SoftRF, respectively.  And the M1, M3, T1000-E and X1 are also called the Handheld, Pocket, Card and Card-Mk3 editions, respectively.
+At this time my version of SoftRF runs specifically on certain devices with "system on a chip" CPU.  Namely the device from the LilyGo (TTGO) company they call the "T-Beam" (not the "T-Beam Supreme"), and also several NRF52840-based devices including the LilyGo T-Echo and T-Echo Plus, the Thinknode M1 and M3, the Sensecap T1000-E (only the Meshtastic version, not the LoRaWAN version, and not the T1000-A) and the Meshtracker X1. The T-Beam and T-Echo are also called the "Prime Mark II" and "Badge" editions of SoftRF, respectively.  And the M1, M3, T1000-E and X1 are also called the Handheld, Pocket, Card and Card-Mk3 editions, respectively.
 
 If you are buying a device, be sure to order the version that fits your regional radio frequencies.  I.e., in Europe the 868 MHz version, in the USA the 915 MHz version, etc.  I suspect the two mentioned are really the same board, but with possibly different antennas.  The 433/470 MHz board (for use in China) is definitely different!
 
@@ -114,19 +114,16 @@ The stock gps antenna is poor, it will not work indoors and needs a clear outdoo
 
 Another alternative to the built-in GNSS module is to add an external one.  See the section about connecting other hardware.
 
-The T-Echo (or Thinknode M1) offers a 1.5-inch e-paper display, which makes the device more self-contained.  But adjusting the settings on the T-Echo is more difficult than on the T-Beam, because the T-Echo does not have WiFi connectivity.  It also transmits at lower power, and the stock antenna is nice-looking but has low performance.  And it is more difficult to attach other devices to it.
+The T-Echo (or Thinknode M1) offers a 1.5-inch e-paper display, which makes the device more self-contained.  But adjusting the settings on these devices is more difficult than on the T-Beam, because the they do not have WiFi connectivity.  They also transmit at lower power, and the stock antenna is nice-looking but has low performance.  And it is more difficult to attach other devices to it.
 
-The Thinknode M3 offers the ability to run SoftRF in a very compact self-contained unit. The Sensecap T1000-E is similarly compact, and also has extra flash memory which allows it to record flight logs, as can the T-Beam and T-Echo and M1 but not the M3.  The new Meshtracker X1 is similar to the T1000-E but can also receive ADS-B.  If you choose the T1000-E or the X1, be sure to read the instructions on how to do the necessary downgrade of the bootloader before installing SoftRF on it.
-
-See also Jim Hogue's detailed document:
-https://github.com/moshe-braner/SoftRF/blob/master/documents/Guide_to_Building_SoftRF_and_SkyView-Jim_Hogue.pdf
+The Thinknode M3 offers the ability to run SoftRF in a very compact self-contained unit. The Sensecap T1000-E is similarly compact, and also has extra flash memory which allows it to record flight logs, as can the T-Beam and T-Echo and M1 but not the M3.  The new Meshtracker X1 is similar to the T1000-E but can also receive ADS-B.
 
 
 How to power the SoftRF device
 
 There are basically 3 options, first explained here for the T-Beam:
 
-One can install an 18650 size cylindrical lithium-ion cell in the battery holder of the T-Beam (or a small Lithium-polymer pouch battery in the T-Echo), and run the device on that battery.  (Be sure to buy FLAT TOP and not BUTTON TOP 18650 batteries as only FLAT TOP will fit in the holder on the T-Beam.)  This will suffice for long flights.  The battery can be charged via the USB port of the T-Beam or T-Echo.  When a charger is attached, the board turns on, one can then turn it off to make the charging process somewhat faster.  On the T-Beams with a PMU (v1.x), once turned "off", the blue LED indicates the charging.  There is no indication on the older T-Beams (v0.7) of when the charging is complete.  If your charger gets warm to the touch while charging, it will be cool to the touch when no longer charging at a significant rate.
+One can install an 18650 size cylindrical lithium-ion cell in the battery holder of the T-Beam, and run the device on that battery.  (Be sure to buy FLAT TOP and not BUTTON TOP 18650 batteries as only FLAT TOP will fit in the holder on the T-Beam.)  This will suffice for long flights.  The battery can be charged via the USB port.  When a charger is attached, the board turns on, and then by default (unless the "power_ext" setting is enabled) turns itself off (saying "CHARGE MODE" on the OLED) to make the charging process somewhat faster.  On the T-Beams with a PMU (v1.x), once turned "off", the blue LED indicates the charging.  There is no indication on the older T-Beams (v0.7) of when the charging is complete.  If your charger gets warm to the touch while charging, it will be cool to the touch when no longer charging at a significant rate.
 
 Or, one can power the T-Beam via the USB port, without installing a battery on the board.  Any USB power source will do.  You may install a 12V to 5V dc-dc converter and use the aircraft main power so that SoftRF (plugged in via a USB cable) turns on when aircraft power is turned on.  The needed current is about 120 mA normally, perhaps double that during the very short transmission pulses (1 % of the time).  A disadvantage of this approach is that, after sitting unpowered for a while, the device may take a relatively long time to acquire a GNSS fix.  An advantage is that the device can be mounted "permanently" in the aircraft, one does not need to dismount it and take it elsewhere to charge it.
 
@@ -134,7 +131,7 @@ Or, a hybrid power system can be used, combining external USB power and an on-bo
 
 Yet another way to power the T-Beam, without a battery, is to supply it +5 volts but not via the USB jack.  My preferred way to do that is to feed it to the + tab of the battery holder via a standard silicon diode (to reduce the voltage to about 4.3), and to add a resistor (about 2-5 Kohms) in parallel with the battery holder.  (Or use a 3.7V power converter - the DD4012SA is available in that voltage - then there is no need for the diode.)  This avoids needing space under the device for the USB plug.
 
-The other devices have the same options: internal battery, USB power, or both.  The M3, T1000-E and X1 are sealed, thus the internal battery is not accessible, and they use a magnetic USB connector (regular USB-C on the X1).
+The other devices have the same options: internal battery, USB power, or both.  The M3, T1000-E and X1 are sealed, thus the internal battery is not accessible, and they use a magnetic USB connector (regular USB-C on the X1).  The battery can be charged via the USB port.  When a charger is attached, the device turns on, and then by default (unless the "power_ext" setting is enabled) turns itself off to make the charging process somewhat faster.  It also turns itself back on when disconnected from the charger.
 
 After several weeks in the apparently "off" mode, the battery installed in a SoftRF may be depleted.  This seems to happen in some boards more than others.  Always recharge the battery before attempting to use the device for a long flight following a storage period of more than a couple of weeks.
 
@@ -152,11 +149,11 @@ The Power Management Unit (PMU) on the T-Beam (v1.x) is always active.  The firs
 
 If a battery is installed on the board, the T-Beam is never completely turned "off".  Always remove the battery from the holder before soldering anything to the board.
 
-The T-Echo has a Reset button and a Mode button on the side, along with a touch pad on top.  Pressing either the Reset button or the Mode button turns it on.  To turn it off, press and hold the Mode button.  Press the Mode button briefly to cycle through several screens.  Some of the screens only show "NO FIX" if a GNSS fix is not yet available.  The last screen (added in my version) shows some of the SoftRF settings - see below about changing the settings.  Find more info about operating the T-Echo ("Badge Edition") here:
+The T-Echo has a Reset button and a Mode button on the side, along with a touch pad on top. (On the M1 the lower button serves as the "touch", and the higher one as "mode", and the reset button is accessed via a tiny hole in the bottom.)  Pressing either the Reset button or the Mode button turns it on.  To turn it off, press and hold the Mode button.  Press the Mode button briefly to cycle through several screens.  Some of the screens only show "NO FIX" if a GNSS fix is not yet available.  The last screen (added in my version) shows some of the SoftRF settings - see below about changing the settings.  Find more info about operating the T-Echo ("Badge Edition") here:
     https://github.com/lyusupov/SoftRF/wiki/Badge-Edition
-Note that in this version of SoftRF, if you touch and hold the touch pad, for 2 seconds, the display will show "SCREEN SAVER" and then go blank, but the device will keep operating.  Click the Mode button to activate the display again.  If you press and hold and then release the Mode button while touching the pad, it will say "screen saver" and then the display turn blank as the T-Echo turns off.  Otherwise it will turn off with a sleepy-face icon on the display.  If the screen is blank you can tell it is sleeping (unlike the screen saver mode while operating) by the 3-color LED next to the display being dark.
+Note that in this version of SoftRF, if you touch and hold the touch pad, for 2 seconds, the display will show "SCREEN SAVER" and then go blank, but the device will keep operating.  Click the Mode button to activate the display again.  If you press and hold and then release the Mode button while touching the pad, it will say "screen saver" and then the display turn blank as the T-Echo turns off.  Otherwise it will turn off with a sleepy-face icon on the display.  (You can swap these choices by setting "antighost" to 0.)  If the screen is blank you can tell it is sleeping (unlike the screen saver mode while operating) by the 3-color LED next to the display being dark.
 
-The Thinknode M1 turns on and off the same way as the T-Echo.
+The Thinknode M1 turns on and off the same way as the T-Echo.  It also has a power switch within the rotary knob.  For longer-term storage it is best to turn the power completely off by rotating that knob all the way counter-clockwise, that should prevent the slow drainage of the battery.  Turning that power switch back on also starts up SoftRF.
 
 To turn on the Thinknode M3 or the T1000-E or X1, click the button.  Press and hold the button to turn it off.  The LED will show red while booting and while shutting down, otherwise green or blue (see below).
 
@@ -164,7 +161,7 @@ On the Thinknode M3, T1000-E and X1, too, when connected to (or disconnected fro
 
 After booting, SoftRF waits for the GNSS module to determine its location.  On a T-Beam (v1.x) the blue LED blinks rapidly (4 times per second) until a "fix" is achieved, at which point the GNSS red LED starts blinking slowly (once per second).  One can also see the number of satellites on the OLED display.  After that, if transmissions are off the blue LED is off.  If transmissions are on, the blue LED stays lit, unless the battery voltage is low, in which case it blinks slowly.
 
-On the T-Echo and M1 the display will show the number of GNSS satellites being received from, and more.  In addition, on the T-Echo the green part of the LED closest to the display will change from rapid blinking to constantly on (or slow blinking it battery is low).  Similarly on the M1 the LED will blink rapidly while waiting for a fix, and will stay lit once it is attained.
+On the T-Echo and M1 the display will show the number of GNSS satellites being received from, and more.  In addition, on the T-Echo the green part of the LED closest to the display will change from rapid blinking to constantly on (or slow blinking it battery is low).  Similarly on the M1 the blue LED will blink rapidly while waiting for a fix, and will stay lit once it is attained.
 
 On the M3 and X1 the LED will change from green to blue once a GNSS fix is attained.
 
@@ -186,18 +183,19 @@ An alternative to the Windows-based ESP tool is a web-based tool available here:
 
 Note that anything connected to pin 2 on the T-Beam board may need to be disconnected to make firmware flashing via USB possible.  (Or momentarily ground pin 2 via a 100-ohm resistor while the flashing tool is trying to connect.)  Sometimes a board may behave strangely (e.g., WiFi will not connect) until the flash memory is fully erased (a function available in the USB flashing tool) before re-installing the firmware.
 
-The T-Echo, M1, and M3 usually include a "bootloader" which makes it easy to update the firmware.  See the "updating the firmware" section below.
+The T-Echo, M1, and M3 usually include a "bootloader" (version 6.1.1) which makes it easy to update the firmware.  The T1000-E and X1 come from the factory with a newer bootloader and "soft device" version 7.3.0.  The SoftRF binary uploaded to the device is specific to that version.  See the "updating the firmware" section below.
 
-The T1000-E and X1 come from the factory with a bootloader that is not compatible with this version of SoftRF.  One needs to "downgrade" the bootloader and "soft device" to version 6.1.1.  Can follow the instructions on this easy-to-use page set up by Vlad Belayev:
+One can follow the instructions on this easy-to-use page set up by Vlad Belayev:
     https://skysignals.app/mysoftrf/flasher.html
 or the more complicated method described in these pages from Linar Yusupov:
     T1000E: https://github.com/lyusupov/SoftRF/wiki/Card-Edition.-Quick-start
     X1: https://github.com/lyusupov/SoftRF/wiki/Card-Edition-Mark-III.-Quick-start
-After that is done (once), can update the firmware using the same method as the T-Echo, M1 and M3.
+to downgrade or upgrade the bootloader and "soft device".  That is no longer necessary in order to use this version of SoftRF - but must use the SoftRF binary specific to the version.
+
 
 The Web Interface (T-Beam only)
 
-After startup, SoftRF on a T-Beam tries to connect to the WiFi network specified in the settings (if both an SSID and a password were specified).  If a connection is not successful (in 10 seconds), it creates its own Wifi network.  Use a computer, tablet, or smartphone to connect to the network.  If using an ambient network, connect to it as normal.  Otherwise, the network SoftRF creates is named SoftRF-xxxxxx where xxxxxx is the device id.  The device ID may differ from the aircraft ID shown on the OLED - check the fourth (or fifth) page on the OLED for the SSID.  Or, you can specify the name for the network SoftRF creates in the "myssid" setting.  Either way, the password is 12345678.  Your phone or computer may complain that there is no internet access with this network, that is correct, allow it.  Then open a web browser and point it to the IP address 192.168.1.1 if using the network created by SoftRF.  If using the Chrome browser, it may refuse to connect unless you explicitly use "http://192.168.1.1" (not "https"), and dismiss warnings about "no internet access", "insecure", etc.  If using an ambient network, check the fourth (or fifth) page on the T-Beam's OLED display for the IP address assigned to the SoftRF device by the network - click the button to progress through the pages.  With the right IP address, the browser will connect to the mini web server built into SoftRF, allowing one to view SoftRF status info, see whether the user settings have been restored, change settings, or update the firmware via WiFi.  This feature is NOT available on the T-Echo since it does not support WiFi.
+After startup, SoftRF on a T-Beam tries to connect to the WiFi network specified in the settings (if both an SSID and a password were specified).  If a connection is not successful (in 10 seconds), it creates its own Wifi network.  Use a computer, tablet, or smartphone to connect to the network.  If using an ambient network, connect to it as normal.  Otherwise, the network SoftRF creates is named SoftRF-xxxxxx where xxxxxx is the device id.  The device ID may differ from the aircraft ID shown on the OLED - check the fourth (or fifth) page on the OLED for the SSID.  Or, you can specify the name for the network SoftRF creates in the "myssid" setting.  Either way, the password is 12345678.  Your phone or computer may complain that there is no internet access with this network, that is correct, allow it.  Then open a web browser and point it to the IP address 192.168.1.1 if using the network created by SoftRF.  If using the Chrome browser, it may refuse to connect unless you explicitly use "http://192.168.1.1" (not "https"), and dismiss warnings about "no internet access", "insecure", etc.  If using an ambient network, check the fourth (or fifth) page on the T-Beam's OLED display for the IP address assigned to the SoftRF device by the network - click the button to progress through the pages.  With the right IP address, the browser will connect to the mini web server built into SoftRF, allowing one to view SoftRF status info, see whether the user settings have been restored, change settings, or update the firmware via WiFi.  This feature is NOT available on the nRF52 devices since they do not support WiFi.
 
 After connecting to the web interface, the home page seen is the SoftRF Status page.  It shows some information, and offers buttons for launching several operations, such as viewing and changing settings, firmware update, downloading flight logs, etc.  The web interface has been revised in version MB153 to be less cluttered and more intuitive.
 
@@ -218,16 +216,11 @@ The settings are now stored in a text file called "settings.txt" in the file sys
 
 Note that clicking "save and reboot" in the settings web page replaces the existing backup settings file (if any) with the current settings file before writing the new file.  I.e., after the save and reboot, clicking the "Restore/Swap" button will revert to the previous settings.
 
-On the T-Echo, adjusting the settings is more difficult.  Now that the settings are stored in a "settings.txt" file, the best way is to edit that file.  After connecting the T-Echo to a computer via USB and opening it as a "drive", one can access that file from the computer.  To prepare the file space so that SoftRF can then create the settings file, may first need to connect the T-Echo to a PC, format that "drive" (as "FAT"), then disconnect and restart SoftRF.  Once you can see that file, you can edit it using a text editing app on the computer.  Each line must have a setting label, comma, and setting value.  The existing file will include comments further on some lines explaining the values.  Save the file and reboot the T-Echo for the new settings to take effect.
+On the other devices, adjusting the settings is more difficult.  Now that the settings are stored in a "settings.txt" file, the best way is to edit that file.  After connecting the device to a computer via USB and opening it as a "drive", one can access that file from the computer.  To prepare the file space so that SoftRF can then create the settings file, may first need to connect the device to a PC, format that "drive" (as "FAT"), then disconnect and restart SoftRF.  Once you can see that file, you can edit it using a text editing app on the computer.  Each line must have a setting label, comma, and setting value.  The existing file will include comments further on some lines explaining the values.  Save the file and reboot the T-Echo for the new settings to take effect.
 
-The older methods for changing the settings on the T-Echo include:
+I've added a method of adjusting some of the most important settings in the T-Echo or M1, within the device, using the display & buttons.  See instructions later in this document in the section "settings displayed, and adjusted, within the T-Echo".
 
-I've added a method of adjusting some of the most important settings in the T-Echo, within the device, using the display & buttons.  See instructions later in this document in the section "settings displayed, and adjusted, within the T-Echo".
-
-An Android app is available that can display and change some basic settings, see here: https://github.com/lyusupov/SoftRF/wiki/SoftRF-Configuration-Tool
-But that tool does not offer the "Latest" alarm trigger method as a choice.  And it does not know about the additional settings in my version that are absent from the mainline version of SoftRF, e.g., setting the aircraft ID.
-
-Another method is to connect the T-Echo (or T-Beam, for that matter) via a USB cable to a computer with has a "terminal" program that can access the USB port as if it was a serial port.  Alternatively, use a Bluetooth terminal app.  Then look up the "Settings via NMEA" section in the "under the hood" document.
+Another method is to connect the device via a USB cable to a computer with has a "terminal" program that can access the USB port as if it was a serial port.  Alternatively, use a Bluetooth terminal app.  Then look up the "Settings via NMEA" section in the "under the hood" document.
 
 A NEW and much better method is now available, and works for the T-Echo, M1, M3, T1000-E and X1: use the fantastic "Configurator" web page by Vlad Belayev: https://skysignals.app/mysoftrf/  It can be downloaded and used off-line too, at least via Bluetooth.  Open it in a browser that supports Web-BLE, e.g., Chrome or Edge, on a laptop or phone.  It connects to the device via Bluetooth LE, shows device status and settings (and traffic), and allows an easy way to change the settings.  It also allows connection via USB instead of Bluetooth (on some systems).  Turn on Bluetooth on your phone (or laptop), but do not "pair" the phone with the SoftRF device.  Instead, tap "BLE" (or "USB") in that web page, and select the SoftRF device in the list it shows.  This tool is still under development, so check back.  To use off-line on Android, tap the file in a file manager app and ask to open it in Chrome.  Chrome does not allow entering (nor bookmarking) the URL.  Tip: CX File Explorer allows adding a shortcut to the file to its home page.  Note: For compatibility with Vlad's Configurator (and direct configuration via NMEA), do not include the characters '$', '#' and '!' in any settings, such as fanet_name, igc_cs, etc.  If you have to include such a character (e.g., it is part of the SSID or password for a WiFi network), enter it into the settings.txt file directly.
 
@@ -315,14 +308,14 @@ The settings accessible via this method are:
 * Display units: Metric, Imperial, Mixed.
 * Display orientation: Track Up, North Up.
 * Aircraft ID (tedious) and ID type.
-Other settings are not adjustable this way.  Edit the settings.txt file SoftRF creates in the file space that appears when you connect the T-Echo to a PC via USB.  Or, can use a Bluetooth or USB terminal app and the HTML files mentioned above.
+Other settings are not adjustable this way.  Edit the settings.txt file SoftRF creates in the file space that appears when you connect the device to a PC via USB.  Or, can use a Bluetooth or USB terminal app and the HTML files mentioned above.
 
 
 About the settings file
 
 This fork of SoftRF stores the settings in a text file within the flash memory of the device, instead of an "EEPROM" binary block.  (An exception is the Thinknode M3 which does not have flash memory for a file system, its settings are stored in EEPROM, but in a different format than other versions of SoftRF.)  When SoftRF boots, it reads the existing settings from the file, or, if that fails, from "EEPROM", otherwise the default settings are used.  Check the settings (in the web interface or Vlad's configuration web page) and click "save".  In subsequent bootings, it will get the settings from the file, and ignore the EEPROM, unless the file is invalid or missing.  If the file is invalid it will be automatically deleted. (Check the serial output for which line was invalid.)
 
-It is best to save a copy of the file in your phone or computer.  On the T-Beam you can click the "download" button in web interface.  You can restore the settings file (or an edited version of it) by clicking "upload" in the web interface.  On the other devices (T-Echo, T1000E, X1) simply drag the file into the "drive" window that opens when you connect to a computer via USB.  The file must be named "settings.txt" for upload.  Uploading the file does not change the settings currently in effect, until SoftRF is rebooted.  So, for example, in the web interface you can click "backup" (which copies settings.txt into settingb.txt), then upload an alternative settings.txt file, then click "swap".  It will reboot with the same settings as before - but another "swap" will reboot with the alternative settings.
+It is best to save a copy of the file in your phone or computer.  On the T-Beam you can click the "download" button in web interface.  You can restore the settings file (or an edited version of it) by clicking "upload" in the web interface.  On the other devices (T-Echo, M1, T1000E, X1) simply drag the file into the "drive" window that opens when you connect to a computer via USB.  The file must be named "settings.txt" for upload.  Uploading the file does not change the settings currently in effect, until SoftRF is rebooted.  So, for example, in the web interface you can click "backup" (which copies settings.txt into settingb.txt), then upload an alternative settings.txt file, then click "swap".  It will reboot with the same settings as before - but another "swap" will reboot with the alternative settings.
 
 The settings file is plain text, label,value pairs, one per line.  The labels must be exactly as generated by the software - capitalization matters.  Many of the lines in the settings file have comments added at the end of the line (following "#"), which explain the coding.  That is handy when you are editing the file and want to know what code to enter after the comma.  One can add comments manually, e.g., "band,2  # US/CA".  A "SoftRF,1" line must be included, but other settings can be skipped in the file - any not mentioned in the file are set to their default values.
 
@@ -480,13 +473,13 @@ Once the card is installed, you will normally not need to physically access it (
 
 Flight logging
 
-The T-Beam's flash memory has very little space avaiable for flight logging.  Also, the number of times flash memory (on either the T-Beam or the T-Echo) can be re-written is limited.  After about 2000 hours of logging at 4 second intervals there is some possibility of the flash memory starting to fail.  For most users this is not a problem.
+The T-Beam's flash memory has very little space avaiable for flight logging.  Also, the number of times flash memory can be re-written is limited.  On the T-Beam, after about 2000 hours of logging at 4 second intervals there is some possibility of the flash memory starting to fail.  For most users this is not a problem.
 
 Flight logging on the T-Beam can be done into the volatile RAM memory space (PSRAM).  Optionally flight logs can also be written to the flash memory in a compressed format.  Or, logging can be done to an SD card if one is attached - see the section about "connecting an SD card adapter" for details on that option.  Logging to RAM is limited to 3.5 megabytes, and only a single combined log file between starting up SoftRF and shutting it down.  Most importantly, the RAM is volatile, so the log file must be downloaded (through the web interface to your phone or computer) before turning off or restarting the T-Beam.  An option is to also archive the flight log in a compressed format into the flash memory ("SPIFFS"), as long as there is space.  This needs to be enabled by changing the "compflash" setting to "1".  The log files in flash memory persist even when the power is turned off.  The space available depends on what else is stored there (e.g., voice files), but can be about 12 hours of flight recording at an interval of 4 seconds.
 
 The logging destination, SD vs. RAM (+ optionally flash), on a T-Beam is determined automatically, by whether an SD file system is "mounted".  The status web page will show a message as appropriate.  If logging is to RAM and/or flash then buttons will appear saying "download current", "List Archived" and "Clear Archive", and if a log is in progress, "Download Current" and "Clear Current".  With an SD card there will be buttons for "Download Latest", "List Files" and "Clear Files".
 
-Flight logging is possible on the nRF52840 devices that have flash memory outside of the nRF52840 itself.  This includes the T-Echo and the T1000-E and X1, but excludes the Thinknode M3 which does not have SPI flash.  You may need to format the "drive" on a PC after connecting with a USB cable.  The flight log files are, by default, not compressed.  The space for flight logs on the T-Echo is limited to about 2 megabytes - which is enough for about 12 hours of flight recording at one fix every second.  If there is not enough free space for 3 hours of logging (at the chosen logging interval), a log will not be started.  So it is best to select "airborne" logging and a less-frequent logging interval, and to download the flight logs and clear that space periodically between flights.  Also, you have to choose whether to use the space mostly for flight logging, or mostly for the optional aircraft database, as explained here:
+Flight logging is possible on the nRF52840 devices that have flash memory outside of the nRF52840 itself.  This includes the T-Echo, M1, T1000-E and X1, but excludes the Thinknode M3 which does not have SPI flash.  You may need to format the "drive" on a PC after connecting with a USB cable.  The flight log files are, by default, not compressed.  The space for flight logs on the T-Echo or M1 is limited to about 2 megabytes - which is enough for about 12 hours of flight recording at one fix every second.  (The T1000-E and X1 have somewhat more space.)  If there is not enough free space for 3 hours of logging (at the chosen logging interval), a log will not be started.  So it is best to select "airborne" logging and a less-frequent logging interval, and to download the flight logs and clear that space periodically between flights.  Also, you have to choose whether to use the space mostly for flight logging, or mostly for the optional aircraft database, as explained here:
     https://github.com/lyusupov/SoftRF/wiki/Badge-Edition.-Aircrafts-database
 Another option in this version of SoftRF is to optionally write the flight logs in a compressed format.  This needs to be enabled by changing the "compflash" setting to "1".  See below on how to de-compress the files.
 
@@ -500,32 +493,32 @@ To download the flight log(s) from the T-Beam use the "download" or "list" butto
 
 To download log files from the T-Echo, M1, T1000-E or X1, connect to a computer via USB, and a files window will open.  Download files by dragging them out of there.  Note that SoftRF on a T-Echo cannot write (flight logs or settings) to the files area while it is connected to a computer.
 
-To download compressed log files from the T-Echo, M1, T1000-E or X1, there are two options.  One can simply drag the compressed files (with the suffix .IGZ) to a computer, and decompress them there.  A Windows (only) program "igz2igc.exe" to do that is available in the folder https://github.com/moshe-braner/SoftRF/tree/master/software/app - it is a command-line program, but if you drag and drop a .IGZ file onto the program's icon it will be decompressed into a .IGC file of the same name.  The IGC file will be written to the same folder where the IGZ file is, so do not drag and drop a file onto this program directly from the window showing the T-Echo files!  Copy the IGZ file to the computer's hard drive first, then drag and drop this copy onto the program icon.
+To download compressed log files from the T-Echo, M1, T1000-E or X1, there are two options.  One can simply drag the compressed files (with the suffix .IGZ) to a computer, and decompress them there.  A Windows (only) program "igz2igc.exe" to do that is available in the folder https://github.com/moshe-braner/SoftRF/tree/master/software/app - it is a command-line program, but if you drag and drop a .IGZ file onto the program's icon it will be decompressed into a .IGC file of the same name.  The IGC file will be written to the same folder where the IGZ file is, so do not drag and drop a file onto this program directly from the window showing the files on the device!  Copy the IGZ file to the computer's hard drive first, then drag and drop this copy onto the program icon.
 
-The other option for downloading compressed log files from the T-Echo is to have SoftRF decompress them.  Follow these steps:
-* connect the T-Echo to a computer (or phone with files manager app) so a files window opens up.
-* delete old flight logs no longer needed on the T-Echo (maybe downloaded in the past).
-* note that the date stamp of the files on the T-Echo is incorrect.
+The other option for downloading compressed log files from the device is to have SoftRF itself decompress them.  Follow these steps:
+* connect the device to a computer (or phone with files manager app) so a files window opens up.
+* delete old flight logs no longer needed on the device (maybe downloaded in the past).
+* note that the date stamp of the files on the device is incorrect.
 * you can identify the flight date from the first three characters in the file name:
      last digit of year, then month and day, using the coding 1-9 and then A-V meaning 10-31.
-* copy the .IGZ files from the T-Echo to the computer for safety.
-* if necessary, delete some files on the T-Echo to make room, can copy them back later.
+* copy the .IGZ files from the device to the computer for safety.
+* if necessary, delete some files on the device to make room, can copy them back later.
 * need free space at least 6 times bigger than the size of the file(s) you want to decompress.
 * rename the xxxxxxxx.IGZ file(s) xxxxxxxx.IGX - ignore warnings from the computer about that.
-* "safely disconnect" from the computer, since the T-Echo cannot write files while connected.
-* reboot the T-Echo (press the reset button).
+* "safely disconnect" from the computer, since the device cannot write files while connected.
+* reboot the device (press the reset button).
 * after booting, SoftRF will look for .IGX file(s) and decompress them.
 * the e-paper screen will say, for example, "DECOMP 5A9_1" when decompressing 5A9xxxx1.IGZ
 * when done, it will say "DECOMP DONE".
 * the .IGX files will be deleted once decompressed.
 * reconnect to the computer and look for the .IGC file(s) created.
 * if there was not enough file space to decompress all of the .IGX files, some may still exist.
-* download the IGC files(s) to the computer and delete them on the T-Echo.
-* if any .IGX files remain (or you drag them back onto the T-Echo) repeat from "safely disconnect".
+* download the IGC files(s) to the computer and delete them on the device.
+* if any .IGX files remain (or you drag them back onto the device) repeat from "safely disconnect".
 
 When logging to an SD card or to flash memory, if the T-Beam is shut down via a long-press of the pushbutton (on v1.x boards - or if the alarm-demo is activated on a v0.7 board via long-press of the button), or if any of the related buttons in the web-interface status page are clicked, the flight log (if still active) will be finalized.  If the power supply is simply disconnected, the flight log will likely be valid, but may be missing the last few minutes of data.
 
-If the T-Echo is shut down via a long press of the Mode button, the flight log (if still active) will be finalized and remain in the flash memory.  While connected to a computer via USB, additional flight logging may be blocked.  To ensure the flight log is complete (as of that moment), click the Mode button before connecting to a computer.  SoftRF will switch to another display page as normal, but also will silently finalize the flight log.
+If the device is shut down via a long press of the button, the flight log (if still active) will be finalized and remain in the flash memory.  While connected to a computer via USB, additional flight logging may be blocked.  To ensure the flight log is complete (as of that moment), click the Mode button before connecting to a computer.  SoftRF will switch to another display page as normal, but also will silently finalize the flight log.
 
 The flight log files are "secured" (have G-records appended), and will be accepted as valid on Weglide and OLC.  But they are not IGC-certified, so cannot be used for badges and records.
 
@@ -622,9 +615,9 @@ Updating the firmware on the T-Echo, M1, M3, T1000-E or X1
 
 These devices include a "bootloader" which makes it easy to update the firmware:
 * Find out which version of the bootloader / SoftDevice is on your device, 6.1.1 or 7.3.0.
+    - see below on how to do that
 * Download an appropriate version of SoftRF firmware, from here:
     https://github.com/moshe-braner/SoftRF/releases
-* Make sure you have the file named ...v6 or ...v7 to fit your bootloader / SoftDevice!
 * Unzip the file and make sure you now have a .uf2 file.
 * Connect the SoftRF device to your PC by means of a USB cable
 * Enter "DFU mode", using the procedure that fits your device:
@@ -642,7 +635,9 @@ These devices include a "bootloader" which makes it easy to update the firmware:
          $PSRFC,DFU*2F
     (the last 2 methods are available only after SoftRF version MB202+ is already installed)
 * A virtual mass storage device labeled TECHOBOOT, T1000-E, X1 or ThinknodeM1/3 will then appear in your computer.
-* Drag the .uf2 firmware file and drop it into the window showing the virtual drive contents.
+* Open the file INFO_UF2.TXT, the last line reports the bootloader / SoftDevice version
+* Make sure you have the firmware file named ...v6 or ...v7 to fit your bootloader / SoftDevice!
+* Drag the .uf2 firmware file and drop it into the window showing the virtual drive contents
 * Wait until the file transfer is complete, it takes about 30 seconds.  The window will disappear and the device will normally reboot itself.
 
 See further instructions here:

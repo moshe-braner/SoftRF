@@ -4,7 +4,7 @@ Preliminary Documentation for Moshe Braner's version of SoftRF
 
 By Moshe Braner
 
-This version last updated Dec 19, 2026 to fit software version MB214
+This version last updated Dec 28, 2026 to fit software version MB215
 Get the latest version here:
   https://github.com/moshe-braner/SoftRF/blob/master/software/firmware/documentation
 or direct link:
@@ -40,7 +40,7 @@ relay - 0=off, 1=relay landed-out by opt-in, 2=relay "all" traffic, 3=relay-only
 
 pflaa_cs - 1 (default) to include "callsign" after hex ID in PFLAA sentences, 0 to exclude
 
-expire - number of seconds to keep reporting traffic not heard from - 1-30, default=5
+expire - number of seconds to keep reporting traffic not heard from - 1-30, default=10
     (note: the display device may keep reporting for longer, e.g., XCsoar for 5 more seconds)
 
 altprotocol - default=0, meaning none.  Set to 1 (OGNTP), 6 (Legacy), 7 (Latest) or 8 (ADS-L MDR) to transmit in an alternative protocol once every 4 seconds.  This is if the main protocol is also 1, 6, 7 or 8.  The motivation being to take advantage of the better Forward Error Correction that is incorporated into the OGNTP to get effective tracking by ground stations to longer distances.  Or, to add ADS-L e-conspicuity where required or desired.  If altprotocol=1 and relay is enabled and there is landed-out traffic to be relayed, it is also relayed in the OGNTP protocol, taking priority over self-reporting, once per 16 seconds.  New since version mb204: Can mix Latest (or ADS-L) and either FANET (5) or PAW (2), or even FANET & PAW, and time-slicing will be used to transmit and receive in both protocols.  Note that the same ID will be transmitted in all protocols used, including FANET (ignoring the convention for FANET to use a "vendor ID for the first 2 hex digits").  If you have registered a FANET ID, and you don't want to change it, then use the "override" id_method setting to force that ID - but that ID will then be sent in the other protocols too, if used.  New since version mb210: on devices with the LR2021 radio module on-board (namely the Seeed X1) can set altprotocol to 3 for part-time ADS-B reception with no additional hardware.
@@ -78,7 +78,7 @@ logflight - IGC flight log: 0=off, 1=always, 2=when airborne, 3=when airborne an
 
 loginterval - interval (seconds) between flight log position records, 1 to 255
 
-compflash - On a T-Beam with an SD card this setting is ignored.  On a T-Beam without SD card: 0=log to RAM only, 1=also compress to IGZ file in flash.  On a T-Echo, M1 or T1000-E: 0=record uncompressed IGC files, 1=record compressed IGZ files.  See the "Flight logging" section in the user guide for decompressing instructions.
+compflash - On a T-Beam with an SD card this setting is ignored.  On a T-Beam without SD card: 0=log to RAM only, 1=also compress to IGZ file in flash.  On a T-Echo, M1, X1 or T1000-E: 0=record uncompressed IGC files, 1=record compressed IGZ files.  See the "Flight logging" section in the user guide for decompressing instructions.
 
 alarmlog - 0=disabled, 1=enabled.  See the "Alarms Log" section below for more information.
 
@@ -140,7 +140,7 @@ alt_udp - UDP Port for NMEA output: can choose 10111 instead of the default 1011
 
 rfc - Radio frequency correction, +- up to 30 KHz, for sx1276 only.  Only accessible via editing the settings.txt file.  Only use this if you have reliable information (e.g., from OGN ground stations) telling you that your device is a bit off-frequency.
 
-rfe - this is not a "setting", it only reports a measurement of the average radio frequency error, in KHz, measured in a receiver, relative to another device that transmits.  This only works in the FANET protocol, except on the sx1276 it also works in the FSK modes: Latest, ADS-L, OGNTP, PAW.  It does not seem to work on the sx1262, and has not yet been tested on the LR1110.  It is best to sample for several minutes.  While sampling, the running average rfe is reported in the serial output, and on the T-Beam also in the status web page (but not the settings page).  If you save the settings, you can later read the rfe in the settings.txt file.  When SoftRF is started it does NOT read the previous rfe value from the settings file, instead it start an independent new measurement.
+rfe - this is not a "setting", it only reports a measurement of the average radio frequency error, in KHz, measured in a receiver, relative to another device that transmits.  This only works in the FANET protocol, except on the sx1276 it also works in the FSK modes: Latest, ADS-L, OGNTP, PAW.  It may or may not work on the sx1262, and has not yet been tested on the LR1110.  It is best to sample for several minutes.  While sampling, the running average rfe is reported in the serial output, and on the T-Beam also in the status web page (but not the settings page).  If you save the settings, you can later read the rfe in the settings.txt file.  When SoftRF is started it does NOT read the previous rfe value from the settings file, instead it start an independent new measurement.
 
 gnss_pins - GNSS module connection: the default (0) is the internal GNSS.  If an external one is connected, use this setting to specify which pins it is connected to.  Values: 0=Internal, 1=pins 39 & 4, 2=pins 13 & 2, 3=pins 15 & 14.  See the section about connecting other hardware.
 
@@ -161,8 +161,10 @@ orientation - track up or North up
 adb - aircraft database type
 idpref - which field(s) in the database to display in the text page: 0=reg 1=tail 2=model 3=type
 viewmode - default viewmode: 0=status 1=radar 2=text ...
-antighost - automatic anti-ghosting screen-clearing: 0=off 1=auto 2=2min 3=5min
-    - the "off" setting turns on auto-screen-saver, the display will become blank after some minutes, click the mode button to turn the display back on
+antighost - automatic anti-ghosting screen-clearing: 0=off 1=auto 2=2min 3=5min 4=10min
+    - "auto" (the default) means every 2 minutes but only if there is no traffic displayed
+    - "off" turns on auto-screen-saver after 10 minutes, click mode button to turn display back on
+    - if "off" then also when shutting down the screen will be blanked rather than showing sleepy face
 team - see Linar's T-Echo documentation
 
 

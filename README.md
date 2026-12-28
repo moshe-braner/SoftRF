@@ -14,11 +14,12 @@ This repository has been cleaned up on December 15, 2026 using git filter-repo t
 
 ### Latest major additions:
 
+* vMB215: correct and extrapolate traffic positions, support Thinknode M1
 * vMB210: supports the Seeed X1 and LR2021, including ADS-B reception
 * vMB208: supports FANET messaging and connected apps
 * vMB204: allows FANET+PAW+FLR+ADSL multiprotocol mode, revised relaying again
 * vMB203: supports FLARM (PFLAM) messaging
-* vMB202: using RadioLib, now supports the Sensecap T1000-E and Thinknode M3 (& M1)
+* vMB202: using RadioLib, now supports the Sensecap T1000-E and Thinknode M3
 * vMB179: added FANET id_method, auto-region by default, buzz at first GNSS fix
 * vMB174: dual-protocol FANET (or PAW) plus FLARM (or ADS-L) modes
 * vMB172: dual-protocol FLARM/ADS-L reception, some relaying in ADS-L protocol

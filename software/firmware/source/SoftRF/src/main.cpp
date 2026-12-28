@@ -259,25 +259,21 @@ void setup()
       /* hw_info.baro = */  (void) Baro_setup();
 //Serial.println(F("... Baro_setup() returned"));
 
-//#if defined(USE_SD_CARD)
-  //if (hw_info.model == SOFTRF_MODEL_PRIME_MK2) {
-    // do this before RF_setup() to make sure that:
-    // - SD card get started without interference
-    // - radio chip sets SPI the way it wants it
-    Filesys_setup();
-    delay(200);
+  // do this before RF_setup() to make sure that:
+  // - SD card get started without interference
+  // - radio chip sets SPI the way it wants it
+  Filesys_setup();
+  delay(200);
 #if defined(ESP32)
 Serial.print("Memory available in PSRAM before FlightLog_setup(): ");
 Serial.println(ESP.getFreePsram());
 #endif
-    if (settings->logflight != FLIGHT_LOG_NONE)
-        FlightLog_setup();
-  //}
+  if (settings->logflight != FLIGHT_LOG_NONE)
+      FlightLog_setup();
 #if defined(ESP32)
 Serial.print("Memory available in PSRAM after FlightLog_setup(): ");
 Serial.println(ESP.getFreePsram());
 #endif
-//#endif
 
   hw_info.rf = RF_setup();
   delay(100);
@@ -503,8 +499,6 @@ void normal()
 
   if (validfix) {
 
-    static float prev_lat = 0;
-    static float prev_lon = 0;
     if (firstfix == 1) {                      // but not 2
         if (gnss.separation.meters()==0) {
             Serial.println(F("Warning: GNSS gives ellipsoid altitude and no geoid & MSL"));
@@ -512,23 +506,23 @@ void normal()
             Serial.print(F("GNSS reported geoid separation: "));
             Serial.println(gnss.separation.meters());
         }
+        ThisAircraft.latitude = gnss.location.lat();
+        ThisAircraft.longitude = gnss.location.lng();
         SetupTimeMarker = millis();
-        prev_lat = gnss.location.lat();
-        prev_lon = gnss.location.lng();
         firstfix = 0;
         validfix = false;            // wait for next fix
     } else if (gnss_new_fix) {
-        if (fabs(gnss.location.lat()-prev_lat) > 0.15)   // looks like bad data
+        if (fabs(gnss.location.lat()-ThisAircraft.latitude) > 0.15)   // looks like bad data
             validfix = false;
-        if (fabs(gnss.location.lng()-prev_lon) > 0.25)
+        if (fabs(gnss.location.lng()-ThisAircraft.longitude) > 0.25)
             validfix = false;
 #if 0
 #if defined(ESP32)
 #if defined(USE_SD_CARD)
         // compute course and compare with what TinyGPS says
         if (validfix && ThisAircraft.airborne) {
-          float dy = (gnss.location.lat() - prev_lat);
-          float dx = (gnss.location.lng() - prev_lon) * CosLat(ThisAircraft.latitude);
+          float dy = (gnss.location.lat() - ThisAircraft.latitude);
+          float dx = (gnss.location.lng() - ThisAircraft.longitude) * CosLat(ThisAircraft.latitude);
           float course2 = atan2(dx, dy);
           float coursediff = fabs(course2-gnss.course.deg());
           if (coursediff > 180)  coursediff = 360 - coursediff;
@@ -539,8 +533,6 @@ void normal()
 #endif
 #endif
 #endif
-        prev_lat = gnss.location.lat();
-        prev_lon = gnss.location.lng();
     }
   }
 
@@ -588,18 +580,12 @@ Serial.println("Tentative GNSS fix");
 
   if (validfix) {   // still, after the additional adjustments above
 
-    if (gnss_new_fix) {           // set in GNSS.cpp
+    if (gnss_new_fix                     // set in GNSS.cpp
+    && millis() > ref_time_ms + 200) {   // don't change ownship position until end of Slot 1
 
       gnss_new_fix = false;       // reset until new data arrives
 
-#if 0
-      if (settings->rf_protocol != RF_PROTOCOL_LEGACY
-       && settings->rf_protocol != RF_PROTOCOL_LATEST
-       && settings->rf_protocol != RF_PROTOCOL_OGNTP)
-        ThisAircraft.timestamp = now();     // updated by GNSSTimeSync()
-      else
-#endif
-        ThisAircraft.timestamp = OurTime;      // updated in either Time.cpp or RF.cpp
+      ThisAircraft.timestamp = OurTime;      // updated in either Time.cpp or RF.cpp
 
       /* store previous course & altitude and timestamp
           so as to allow computation of turn and climb rates */
