@@ -1382,13 +1382,19 @@ void set_protocol_for_slot()
                 // protocol_encode = mainprotocol_encode;
             }
         } else if (settings->altprotocol == RF_PROTOCOL_ADSB_1090) {
-            // will listen to ADS-B in Slot 1
-            if (sec_3_11 && settings->flr_adsl) {
-                // transmit ADS-L every 8 sec
-                curr_rx_protocol_ptr = &flr_adsl_proto_desc;
-                curr_tx_protocol_ptr = &adsl_proto_desc;
-                // protocol_decode = &flr_adsl_decode;
-                // protocol_encode = &adsl_encode;
+            if (sec_3_7_11_15) {
+                if (sec_3_11 && settings->flr_adsl) {
+                    // transmit ADS-L every 8 sec
+                    curr_rx_protocol_ptr = &flr_adsl_proto_desc;
+                    curr_tx_protocol_ptr = &adsl_proto_desc;
+                    // protocol_decode = &flr_adsl_decode;
+                    // protocol_encode = &adsl_encode;
+                } else {
+                    // listen to ADS-B in Slot 0 every 4 sec (or every 8 if flr_adsl)
+                    curr_rx_protocol_ptr = altprotocol_ptr;
+                    curr_tx_protocol_ptr = altprotocol_ptr;  // doesn't actually transmit
+                    // - or could transmit in mainprotocol, but that takes up switching time
+                }
             } else {
                 // stay in main protocol
                 curr_rx_protocol_ptr = mainprotocol_ptr;
@@ -1704,32 +1710,30 @@ void RF_loop()
     ms_since_pps += 1000;
   }
 
-  if (ms_since_pps >= 380 && ms_since_pps < 800) {
+  if (ms_since_pps >= 420 && ms_since_pps < 820) {
 
     RF_current_slot = 0;
     set_protocol_for_slot();
-    RF_OK_from  = slot_base_ms + 405;
-    RF_OK_until = slot_base_ms + 800;
-    TxEndMarker = slot_base_ms + 795;
+    RF_OK_from  = slot_base_ms + 450;
+    RF_OK_until = slot_base_ms + 820;
+    TxEndMarker = slot_base_ms + 815;
     if (current_TX_protocol == RF_PROTOCOL_ADSB_1090) {
         TxTimeMarker = TxEndMarker;     // prevent transmission
-    } else if (current_TX_protocol == RF_PROTOCOL_ADSL) {  // ADS-L slot starts at 450
-        TxTimeMarker = slot_base_ms + 455 + SoC->random(0, 335);
     } else if (current_TX_protocol == RF_PROTOCOL_FANET) {
         TxTimeMarker = RF_OK_until;
     } else if (current_TX_protocol == RF_PROTOCOL_PAW) {
         TxTimeMarker = RF_OK_until;
     } else {
-        TxTimeMarker = slot_base_ms + 405 + SoC->random(0, 385);
+        TxTimeMarker = slot_base_ms + 450 + SoC->random(0, 365);
         if (current_TX_protocol == RF_PROTOCOL_LATEST
             && (RF_time & 0x0F) == 0 /* && SoC->get_PPS_TimeMarker() == 0 */ ) {
             // assume timing is inaccurate, avoid transmitting possible bad encryption
-            if (TxTimeMarker < slot_base_ms + 605)
+            if (TxTimeMarker < slot_base_ms + 640)
                 TxTimeMarker = RF_OK_until;    // in 50% of the cases no tx in slot 0 in sec 0
         }
     }
 
-  } else if (ms_since_pps >= 800 && ms_since_pps < 1300) {
+  } else if (ms_since_pps >= 820 && ms_since_pps < 1300) {
 
     RF_current_slot = 1;
     set_protocol_for_slot();
@@ -1739,12 +1743,12 @@ void RF_loop()
         //neighbors = fanet_acfts;
     //}
     /* channel does _NOT_ change at PPS rollover in middle of slot 1 */
-    RF_OK_from  = slot_base_ms + 805;
-    RF_OK_until = slot_base_ms + 1380;
+    RF_OK_from  = slot_base_ms + 825;
+    RF_OK_until = slot_base_ms + 1430;
     if (current_TX_protocol == RF_PROTOCOL_FANET
      || current_TX_protocol == RF_PROTOCOL_PAW) {
         TxTimeMarker = RF_OK_until;                      // transmit only in FANET/PAW
-        TxEndMarker = slot_base_ms + 1370;
+        TxEndMarker = slot_base_ms + 1420;
         if (TxTimeMarker2 < RF_OK_from) {                // tx happened, or was missed
             uint32_t interval;
             if (dual_protocol == RF_FANET_PAW || dual_protocol == RF_PAW_FANET) {
@@ -1757,21 +1761,21 @@ void RF_loop()
                 }
 #endif
             } else if (current_TX_protocol == RF_PROTOCOL_PAW) {
-                interval = 1805;
+                interval = 1825;
             } else {              // FANET without PAW (may be with Latest or ADS-L)
-                interval = 3805 + 1000 * (fanet_acfts >> 1);
+                interval = 3825 + 1000 * (fanet_acfts >> 1);
             }
             // when there is a *lot* of traffic nearby, transmit less often
             if (congested)
                 interval += 2000;
-            // Slot 1 for this purpose is 805..1370, length 565 ms
-            uint32_t when = SoC->random(0, 942);
-            if (when < 565)       // 60% chance
+            // Slot 1 for this purpose is 825..1420, length 595 ms
+            uint32_t when = SoC->random(0, 992);
+            if (when < 595)       // 60% chance
                 when += 1000;     // tx any time in slot 1, some second in the future
-            else if (when > 754)  // 20% chance
-                when -= 377;      // tx in last 33% of slot 1 but in preceding second
+            else if (when > 793)  // 20% chance
+                when -= 397;      // tx in last 33% of slot 1 but in preceding second
             else                        // remaining 20% chance
-                when += (2000 - 565);   // in first 33% of slot 1 in following second
+                when += (2000 - 595);   // in first 33% of slot 1 in following second
             TxTimeMarker2 = slot_base_ms + interval + when;
             // average interval 3 sec for PAW, 5+ sec for FANET,
             // 2 sec for alternating PAW(3x)+FANET, i.e. 2.7s for PAW and 8 for FANET
@@ -1787,23 +1791,23 @@ void RF_loop()
         TxTimeMarker = TxEndMarker;         // prevent transmission (relay bypasses this)
     } else if ((RF_time & 0x0F) == 0x0F && current_TX_protocol == RF_PROTOCOL_LATEST) {
         // Some other receivers may mis-decrypt packets sent after the next PPS
-        // so limit the transmissions to the pre-PPS half of the slot.
+        // so limit the transmissions to the pre-PPS part of the slot.
         TxEndMarker = slot_base_ms + 995;
         //TxTimeMarker = slot_base_ms + 805 + SoC->random(0, 185);
-        TxTimeMarker = slot_base_ms + 805 + SoC->random(0, 385);
+        TxTimeMarker = slot_base_ms + 830 + SoC->random(0, 365);
         if (TxTimeMarker > TxEndMarker)     // in 50% of the cases no tx in slot 1 in sec 15:
             TxTimeMarker = TxEndMarker;     // prevent transmission (relay bypasses this)
-    } else {   // Legacy, OGNTP
+    } else {   // Latest but not second 15, or Legacy or OGNTP
         TxEndMarker = slot_base_ms + 1195;
-        TxTimeMarker = slot_base_ms + 805 + SoC->random(0, 385);
+        TxTimeMarker = slot_base_ms + 830 + SoC->random(0, 365);
     }
 
-  } else { /* now 300-380 ms and somehow have not set up Slot 1 */
+  } else { /* now 300-420 ms and somehow have not set up Slot 1 */
 
-//Serial.println("<380 ms and somehow...");
+//Serial.println("<420 ms and somehow...");
     RF_current_slot = 1;
     set_protocol_for_slot();
-    RF_OK_until = slot_base_ms + 380;
+    RF_OK_until = slot_base_ms + 420;
     RF_OK_from   = RF_OK_until;
     TxTimeMarker = RF_OK_until;          /* do not transmit for now */
     TxEndMarker  = RF_OK_until;
@@ -1871,6 +1875,7 @@ void RF_Transmit_Postpone(bool paw)
     }
 }
 
+
 size_t RF_Encode(container_t *fop, bool wait)
 {
   if (settings->txpower == RF_TX_POWER_OFF)
@@ -1908,7 +1913,6 @@ size_t RF_Encode(container_t *fop, bool wait)
 
     // encode in the current tx protocol
     size = (*protocol_encode)((void *) &TxBuffer[0], fop);
-
   }
 
   return size;

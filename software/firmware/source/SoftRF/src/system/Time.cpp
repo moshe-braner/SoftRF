@@ -26,8 +26,6 @@ uint32_t OurTime = 0;           /* UTC time in seconds since start of 1970 */
 uint32_t base_time_ms = 0;     /* this device millis() at last verified PPS */
 uint32_t ref_time_ms = 0;      /* assumed local millis() at last PPS */
 
-#define ADJ_FOR_FLARM_RECEPTION  25   // was 40 - seemed to receive FLARM packets better that way
-
 #if defined(ESP32)
 #define EXCLUDE_NTP
 #endif
@@ -278,7 +276,7 @@ void Time_loop()
         if (pps_btime_ms > 0) {
           if (latest_Commit_Time < pps_btime_ms)
               pps_btime_ms -= 1000;
-          newtime = pps_btime_ms + ADJ_FOR_FLARM_RECEPTION;   // seems to receive FLARM better
+          newtime = pps_btime_ms;
           time_corr_neg = latest_Commit_Time - pps_btime_ms;
 /*
           if (settings->debug_flags & DEBUG_DEEPER) {
@@ -293,7 +291,7 @@ void Time_loop()
 
         } else {   /* PPS not available */
           time_corr_neg = assumed_ms;
-          newtime = latest_Commit_Time - time_corr_neg + ADJ_FOR_FLARM_RECEPTION;
+          newtime = latest_Commit_Time - time_corr_neg;
         }
     
         if ( /* newfix && */ gnss_age < 2500 && newtime > base_time_ms
