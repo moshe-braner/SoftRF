@@ -1109,6 +1109,37 @@ void Traffic_Update(container_t *fop)
       logrelayed(fop);
 }
 
+// when we haven't heard from a target for too long,
+// extrapolate its position, and update alarm level
+void Extrapolate_Traffic(container_t *cip)
+{
+    uint32_t interval = ref_time_ms - cip->gnsstime_ms;   // known to be > 2500
+    interval /= 1000;                                     // truncate to seconds
+    cip->prevtime_ms = cip->gnsstime_ms;
+    cip->gnsstime_ms += 1000 * interval;                  // but leave timestamp as is
+    float finterval = (float) interval;
+
+    float length = finterval * cip->speed * _GPS_MPS_PER_KNOT;
+    float course = D2R * cip->course;
+    float y = length * cos(course);          /* N-S */
+    float x = length * sin(course);          /* E-W */
+    cip->latitude  += y * (1.0f / 111300.0f);
+    cip->longitude += x * (1.0f / 111300.0f) * InvCosLat();
+    y = 111300.0f * (cip->latitude - ThisAircraft.latitude);
+    x = 111300.0f * (cip->longitude - ThisAircraft.longitude) * CosLat();
+    cip->dx = (int32_t) x;
+    cip->dy = (int32_t) y;
+    cip->distance = hypot(x, y);             /* meters  */
+    cip->bearing = R2D * atan2(x, y);        /* degrees from ThisAircraft to fop */
+    if (cip->bearing < 0)
+        cip->bearing += 360.0f;
+
+    cip->altitude += finterval * cip->vs * (1.0f /  (_GPS_FEET_PER_METER * 60.0f));
+    cip->alt_diff = cip->altitude - ThisAircraft.altitude;
+
+    Traffic_Update(cip);   // includes alarm calculation
+}
+
 static float oldrange[12];
 static float newrange[12];
 static uint32_t oldrange_n[12];
@@ -1899,13 +1930,16 @@ void Traffic_loop()
 
       if (fop->addr) {  /* non-empty Container slot */
 
-        // expire non-directional targets early
+        // expire non-directional targets early (5 rather than 30 sec)
         uint32_t expiration_time = (fop->tx_type <= TX_TYPE_S)? NONDIR_EXPIRATION : ENTRY_EXPIRATION_TIME;
 
         if (RF_time <= fop->timestamp + expiration_time) {
 
-          if ((RF_time - fop->timestamp) >= TRAFFIC_VECTOR_UPDATE_INTERVAL)
-              continue;
+          if (RF_time > fop->timestamp + settings->expire)  // 10 sec by default
+              continue;                                     // won't be reported in PFLAA anyway
+
+          if (ref_time_ms > fop->gnsstime_ms + 2500)     // not heard from in last 2+ seconds
+              Extrapolate_Traffic(fop);                  // also re-calcs alarm level
 
           /* determine the highest alarm level seen at the moment */
           if (fop->alarm_level > max_alarm_level)
