@@ -707,9 +707,9 @@ int32_t SX126x::getFrequencyError() {
     // frequency error is negative
     raw |= (uint32_t) 0xFFF00000;
     raw = ~raw + 1;
-    error = raw * this->bandwidthHz * (155.0f / -160000000.0f);
+    error = (float)raw * (float)this->bandwidthHz * (155.0f / -160000000.0f);
   } else {
-    error = raw * this->bandwidthHz * (155.0f / 160000000.0f);
+    error = (float)raw * (float)this->bandwidthHz * (155.0f / 160000000.0f);
   }
 
   return(error);

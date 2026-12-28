@@ -10,6 +10,10 @@
 //#define RADIOLIB_DEBUG_SPI          (1)   // verbose transcription of all SPI communication - produces large debug logs!
 //#define RADIOLIB_VERBOSE_ASSERT     (1)   // verbose assertions - will print out file and line number on failure
 
+// TESTING:
+//#define RADIOLIB_LOW_LEVEL (1)
+
+
 // MB: exclude all modules not explicitly included.  For this version of SoftRF:
 // - compiling for ESP32 boards will include sx1276, sx1262, and LR2021 (add-on, and maybe a future T-Beam)
 // - compiling for nRF52 boards will include sx1262 (T-Echo), LR1110 (T1000E, Thinknode M3) and LR2021 (X1)

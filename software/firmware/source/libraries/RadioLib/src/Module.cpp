@@ -226,6 +226,11 @@ void Module::SPItransfer(uint16_t cmd, uint32_t reg, const uint8_t* dataOut, uin
   // value is reported via debug only
   if(state != RADIOLIB_ERR_NONE) {
     RADIOLIB_DEBUG_BASIC_PRINTLN("SPI Transaction failed, code %d\n", state);
+    // https://github.com/jgromes/RadioLib/commit/c7b2ee2ff5fc81d89e6a682c04729ba909eb6540
+#if !RADIOLIB_STATIC_ONLY
+    delete[] buffOut;
+    delete[] buffIn;
+#endif
     return;
   }
   

@@ -677,6 +677,29 @@ class PhysicalLayer {
     */
     virtual int16_t setDataShaping(uint8_t sh);
 
+// the next 3 added in https://github.com/jgromes/RadioLib/commit/b84ba14c5ace469bb1d18afa8f48062bd7ca0291
+
+    /*!
+      \brief Sets the FSK receiver bandwidth. Must be implemented in module class.
+      \param rxBw Receiver bandwidth to be set (in Hz).
+      \returns \ref status_codes
+    */
+    virtual int16_t setRxBandwidth(uint32_t rxBw);
+
+    /*!
+      \brief Sets the modem to fixed packet length mode. Must be implemented in module class.
+      \param len Packet length in bytes.
+      \returns \ref status_codes
+    */
+    virtual int16_t fixedPacketLengthMode(size_t len);
+
+    /*!
+      \brief Sets the modem to variable packet length mode. Must be implemented in module class.
+      \param maxLen Maximum packet length in bytes.
+      \returns \ref status_codes
+    */
+    virtual int16_t variablePacketLengthMode(size_t maxLen);
+
     /*!
       \brief Sets FSK data encoding. Only available in FSK mode. Must be implemented in module class.
       \param encoding Encoding to be used. See \ref config_encoding for possible values.
@@ -758,6 +781,18 @@ class PhysicalLayer {
       \returns \ref status_codes
     */
     virtual int16_t checkDataRate(DataRate_t dr, ModemType_t modem = RADIOLIB_MODEM_NONE);
+
+// the next one added in https://github.com/jgromes/RadioLib/commit/b84ba14c5ace469bb1d18afa8f48062bd7ca0291
+
+    /*!
+      \brief Sets CRC configuration. Must be implemented in module class.
+      \param len CRC length in bytes, set to 0 to disable CRC.
+      \param initial Initial CRC value. Defaults to 0x1D0F (CCIT CRC).
+      \param polynomial Polynomial for CRC calculation. Defaults to 0x1021 (CCIT CRC).
+      \param inverted Invert CRC bytes. Defaults to true (CCIT CRC).
+      \returns \ref status_codes
+    */
+    virtual int16_t setCRC(uint8_t len, uint32_t initial = 0x1D0F, uint32_t polynomial = 0x1021, bool inverted = true);
 
     /*!
       \brief Query modem for the packet length of received payload. Must be implemented in module class.
