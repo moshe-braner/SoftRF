@@ -231,6 +231,7 @@ bool EPD_setup(bool splash_screen)
       break;
     case ANTI_GHOSTING_OFF:
     default:
+      anti_ghosting_minutes = 0;
       break;
   }
 

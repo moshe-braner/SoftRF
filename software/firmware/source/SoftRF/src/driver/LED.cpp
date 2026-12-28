@@ -327,58 +327,24 @@ void LED_loop() {
   }
 
   if (hw_info.model == SOFTRF_MODEL_HANDHELD) {   // M1
-#if 0
-      status_LED = SOC_GPIO_LED_M1_BLUE;
       // red during boot, blue later - turn off the red LED
-      digitalWrite(SOC_GPIO_LED_M1_RED, HIGH);   // LED_STATE_ON = LOW
+      status_LED = SOC_GPIO_LED_M1_BLUE;
       if (! isValidFix()) {
           // make the LED blink fast if no GPS fix
           digitalWrite(status_LED, (millis() & 0x080)? HIGH : LOW);
-      } else if (Battery_voltage() > Battery_threshold() ) {
-          digitalWrite(status_LED, LOW);   // LED_STATE_ON = LOW
       } else {
-          // make the LED blink slowly if battery is low
-          digitalWrite(status_LED, (millis() & 0x0200)? HIGH : LOW);
+          // solid blue means has a GPS fix
+          digitalWrite(status_LED, HIGH);           // LED_STATE_ON = HIGH
       }
-#endif
-#if 0
-      status_LED = (isValidFix()? SOC_GPIO_LED_M1_BLUE : SOC_GPIO_LED_M1_RED);
-      // blue if GNSS fix, else red - turn off the other LED
-      if (status_LED == SOC_GPIO_LED_M1_BLUE)
-          digitalWrite(SOC_GPIO_LED_M1_RED, HIGH);   // LED_STATE_ON = LOW
-      else
-          digitalWrite(SOC_GPIO_LED_M1_BLUE, HIGH);
+      // use separate red LED to indicate power
       if (Battery_voltage() > Battery_threshold() ) {
-          digitalWrite(status_LED, LOW);   // LED_STATE_ON = LOW
+          digitalWrite(SOC_GPIO_LED_M1_RED, LOW);   // LED_STATE_ON = HIGH
+          // also use the separate red LED to show when external power is connected:
+          digitalWrite(SOC_GPIO_LED_M1_RED, digitalRead(SOC_GPIO_PIN_M1_VUSB_SEN)? HIGH : LOW);
       } else {
           // make the LED blink slowly if battery is low
-          digitalWrite(status_LED, (millis() & 0x0200)? HIGH : LOW);
-      }
-#endif
-#if 1
-      // separate red LED shows power status
-      // blue LED within red/blue combo LED shows GPS fix status
-      // (red will light during booting and while mass storage device is accessed)
-      if (Battery_voltage() > Battery_threshold() ) {
-          //digitalWrite(SOC_GPIO_LED_M1_RED_PWR, HIGH);
-          // make the LED light up in short flashes to show power is OK
-          //digitalWrite(SOC_GPIO_LED_M1_RED_PWR, ((millis() & 0x0700) == 0x0700)? HIGH : LOW);
-          // or just leave it off, as the other LED shows power is on,
-          // so use the separate LED to show that external power is connected:
-          digitalWrite(SOC_GPIO_LED_M1_RED_PWR, digitalRead(SOC_GPIO_PIN_M1_VUSB_SEN)? HIGH : LOW);
-          digitalWrite(SOC_GPIO_LED_M1_RED,     digitalRead(SOC_GPIO_PIN_M1_VUSB_SEN)? LOW : HIGH);
-      } else {
-          // make the LED blink slowly if battery is low
-          digitalWrite(SOC_GPIO_LED_M1_RED_PWR, HIGH);
           digitalWrite(SOC_GPIO_LED_M1_RED, (millis() & 0x0200)? HIGH : LOW);
       }
-      if (isValidFix()) {
-          digitalWrite(SOC_GPIO_LED_M1_BLUE, LOW);   // LED_STATE_ON = LOW
-      } else {
-          // make the LED blink fast if no GPS fix
-          digitalWrite(SOC_GPIO_LED_M1_BLUE, (millis() & 0x080)? HIGH : LOW);
-      }
-#endif
       return;
   }
 

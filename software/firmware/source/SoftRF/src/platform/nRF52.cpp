@@ -256,27 +256,6 @@ Adafruit_USBD_MIDI usb_midi;
 MIDI_CREATE_INSTANCE(Adafruit_USBD_MIDI, usb_midi, MIDI_USB);
 #endif /* USE_USB_MIDI */
 
-//ui_settings_t ui_settings;
-/* = {
-#if defined(DEFAULT_REGION_US)
-    .units        = UNITS_IMPERIAL,
-#else
-    .units        = UNITS_METRIC,
-#endif
-    .zoom         = ZOOM_MEDIUM,
-    .protocol     = PROTOCOL_NMEA,
-    .rotate       = ROTATE_0,
-    .orientation  = DIRECTION_TRACK_UP,
-    .adb          = DB_NONE,
-    .idpref       = ID_TYPE,
-    .vmode        = VIEW_MODE_STATUS,
-    .voice        = VOICE_OFF,
-    .aghost       = ANTI_GHOSTING_OFF,
-    .filter       = TRAFFIC_FILTER_OFF,
-    .team         = 0
-}; */
-//ui_settings_t *ui;
-
 #if !defined(EXCLUDE_IMU)
 #define IMU_UPDATE_INTERVAL 500 /* ms */
 
@@ -534,10 +513,13 @@ static void nRF52_setup()
         break;
       }
     }
+    if (nRF52_board == NRF52_LILYGO_TECHO_REV_2)
+      buzzerpin = SOC_GPIO_PIN_TECHO_REV_2_DIO0;
   }
 
   if (nRF52_board == NRF52_LILYGO_TECHO_REV_1) {
     pinMode(SOC_GPIO_PIN_TECHO_REV_1_3V3_PWR,  INPUT_PULLUP);
+    buzzerpin = SOC_GPIO_PIN_TECHO_REV_1_DIO0;
   }
 
   if (nRF52_board != NRF52_ELECROW_TN_M1 &&
@@ -552,20 +534,21 @@ static void nRF52_setup()
         hw_info.model = SOFTRF_MODEL_CARD;
         hw_info.device_name = "T1000E";
         nRF52_Device_Model = "Card Edition";
+#if defined(USE_PWM_SOUND)
+        buzzerpin = SOC_GPIO_PIN_T1000_BUZZER;
+#endif
 #if !defined(EXCLUDE_IMU)
-    pinMode(SOC_GPIO_PIN_T1000_ACC_EN, INPUT_PULLUP);
-    delay(5);
+        pinMode(SOC_GPIO_PIN_T1000_ACC_EN, INPUT_PULLUP);
+        delay(5);
 #if !defined(ARDUINO_ARCH_MBED) && !defined(ARDUINO_ARCH_ZEPHYR)
-    Wire.setPins(SOC_GPIO_PIN_T1000_SDA, SOC_GPIO_PIN_T1000_SCL);
+        Wire.setPins(SOC_GPIO_PIN_T1000_SDA, SOC_GPIO_PIN_T1000_SCL);
 #endif /* ARDUINO_ARCH_MBED */
-    Wire.begin();
-    Wire.beginTransmission(QMA6100P_ADDRESS);
-    nRF52_has_imu = (Wire.endTransmission() == 0);
-    Wire.end();
-    pinMode(SOC_GPIO_PIN_T1000_ACC_EN, INPUT);
+        Wire.begin();
+        Wire.beginTransmission(QMA6100P_ADDRESS);
+        nRF52_has_imu = (Wire.endTransmission() == 0);
+        Wire.end();
+        pinMode(SOC_GPIO_PIN_T1000_ACC_EN, INPUT);
 nRF52_WDT_fini();
-    //if (nRF52_has_imu)
-    //    nRF52_board = NRF52_SEEED_T1000E;
 #endif   // !defined(EXCLUDE_IMU)
     }
 
@@ -573,6 +556,9 @@ nRF52_WDT_fini();
         hw_info.model = SOFTRF_MODEL_CARD_MK3;
         hw_info.device_name = "Seeed_X1";
         nRF52_Device_Model = "Card Edition Mk3";
+#if defined(USE_PWM_SOUND)
+        buzzerpin = SOC_GPIO_PIN_X1_BUZZER;
+#endif
     }
 
     if (nRF52_board == NRF52_SEEED_T1000E || nRF52_board == NRF52_SEEED_X1) {
@@ -629,7 +615,7 @@ nRF52_WDT_fini();
               // make sure at least one green blink is shown if reached this point
               digitalWrite(SOC_GPIO_LED_T1000_GREEN, HIGH);  // <<< X1 same as T1000E
               pinMode(SOC_GPIO_LED_T1000_GREEN, OUTPUT);
-                            delay(150);
+              delay(150);
               digitalWrite(SOC_GPIO_LED_T1000_GREEN, LOW);
               pinMode(SOC_GPIO_LED_T1000_GREEN, INPUT);
               delay(150);
@@ -724,6 +710,21 @@ nRF52_WDT_fini();
               delay(100);
               nRF52_WDT_fini();
           }
+
+          // the blue LED seems to turn itself back on?
+          // so turn it off again before sleep:
+          delay(150);                                // time to show unintentional light
+          digitalWrite(SOC_GPIO_LED_M1_BLUE, LOW);   // turn off
+          pinMode(SOC_GPIO_LED_M1_BLUE, OUTPUT);
+          //delay(300);                                // off for a while
+          //digitalWrite(SOC_GPIO_LED_M1_BLUE, HIGH);  // show one intentional flash
+          //pinMode(SOC_GPIO_LED_M1_BLUE, OUTPUT);
+          //delay(150);
+          //digitalWrite(SOC_GPIO_LED_M1_BLUE, LOW);
+          pinMode(SOC_GPIO_LED_M1_BLUE, INPUT_PULLDOWN);  // stay turned off
+
+          // Always configure PIN_CNF[n].INPUT before PIN_CNF[n].SENSE:
+          pinMode(SOC_GPIO_PIN_M1_BUTTON1, INPUT_PULLUP);
           pinMode(SOC_GPIO_PIN_M1_BUTTON1, INPUT_PULLUP_SENSE);
           pinMode(SOC_GPIO_PIN_IO_M1_PWR, INPUT);
           NRF_GPIO->LATCH = 0xFFFFFFFF;
@@ -748,6 +749,9 @@ nRF52_WDT_fini();
       hw_info.model      = SOFTRF_MODEL_POCKET;
       hw_info.device_name = "TN-M3";
       nRF52_Device_Model = "Pocket Edition";
+#if defined(USE_PWM_SOUND)
+      buzzerpin = SOC_GPIO_PIN_M3_BUZZER;
+#endif
 #if 1
 #if !defined(ARDUINO_ARCH_MBED) && !defined(ARDUINO_ARCH_ZEPHYR)
       if (reset_reason & POWER_RESETREAS_VBUS_Msk) {
@@ -788,6 +792,8 @@ nRF52_WDT_fini();
               delay(100);
               nRF52_WDT_fini();
           }
+          // Always configure PIN_CNF[n].INPUT before PIN_CNF[n].SENSE:
+          pinMode(SOC_GPIO_PIN_M3_BUTTON, INPUT_PULLUP);
           // configure button for wakeup
           pinMode(SOC_GPIO_PIN_M3_BUTTON, INPUT_PULLUP_SENSE);
           // Clear LATCH to prevent stale DETECT assertion:
@@ -975,7 +981,9 @@ nRF52_WDT_fini();
         hw_info.model      = SOFTRF_MODEL_HANDHELD;
         hw_info.device_name = "TN-M1";
         nRF52_Device_Model = "Handheld Edition";
-
+#if defined(USE_PWM_SOUND)
+        buzzerpin = SOC_GPIO_PIN_M1_BUZZER;
+#endif
       // SHUTDOWN_MAGIC already done above
       // best to do as early as possible in the boot sequence
     }
@@ -991,6 +999,10 @@ nRF52_WDT_fini();
           hw_info.device_name = "T-Echo";
       hw_info.model      = SOFTRF_MODEL_BADGE;
       nRF52_Device_Model = "Badge Edition";
+#if defined(USE_PWM_SOUND)
+      if (nRF52_board == NRF52_LILYGO_TECHO_PLUS)
+          buzzerpin = SOC_GPIO_PIN_TECHO_BUZZER;
+#endif
       radio_pins.nss  = SOC_GPIO_PIN_SS;
       radio_pins.busy = SOC_GPIO_PIN_BUSY;
       radio_pins.rst  = SOC_GPIO_PIN_TECHO_REV_0_RST;     // same pin for REV_1,2
@@ -1014,10 +1026,13 @@ nRF52_WDT_fini();
             delay(100);
             nRF52_WDT_fini();
         }
-        if (nRF52_board == NRF52_LILYGO_TECHO_REV_1)
+        if (nRF52_board == NRF52_LILYGO_TECHO_REV_1) {
+           pinMode(SOC_GPIO_PIN_BUTTON, INPUT_PULLUP);
            pinMode(SOC_GPIO_PIN_BUTTON, INPUT_PULLUP_SENSE);
-        else
+        } else {
+            pinMode(SOC_GPIO_PIN_BUTTON, INPUT);
             pinMode(SOC_GPIO_PIN_BUTTON, INPUT_SENSE_LOW);
+        }
         pinMode(SOC_GPIO_PIN_IO_PWR, INPUT);
         NRF_GPIO->LATCH = 0xFFFFFFFF;
         NRF_POWER->GPREGRET = DFU_MAGIC_SKIP;
@@ -1241,14 +1256,12 @@ nRF52_WDT_fini();
           break;
       }
 
-
-
       digitalWrite(SOC_GPIO_LED_M1_RED_PWR, HIGH);
       pinMode(SOC_GPIO_LED_M1_RED_PWR,      OUTPUT);
 
-      digitalWrite(SOC_GPIO_LED_M1_RED,  LOW);    // on while booting
+      digitalWrite(SOC_GPIO_LED_M1_RED, HIGH);    // on while booting
       pinMode(SOC_GPIO_LED_M1_RED,  OUTPUT);
-      digitalWrite(SOC_GPIO_LED_M1_BLUE, HIGH);
+      digitalWrite(SOC_GPIO_LED_M1_BLUE, LOW);
       pinMode(SOC_GPIO_LED_M1_BLUE, OUTPUT);
 
       //lmic_pins.dio[1] = SOC_GPIO_PIN_M1_DIO1;    /* for sx1262 */
@@ -1257,7 +1270,6 @@ nRF52_WDT_fini();
       radio_pins.rst  = SOC_GPIO_PIN_M1_RST;
       radio_pins.busy = SOC_GPIO_PIN_M1_BUSY;
 
-      hw_info.revision = 3; /* Unknown */
       hw_info.audio    = AUDIO_PWM;
       break;
 
@@ -1313,6 +1325,40 @@ nRF52_WDT_fini();
       ledOff(SOC_GPIO_LED_PCA10059_STATUS);
 
       hw_info.revision = 3; /* Unknown */
+      break;
+  }
+
+  // button pins were also set up in Button_setup()
+  switch (nRF52_board)
+  {
+    case NRF52_SEEED_T1000E:
+    case NRF52_SEEED_X1:        // <<< same pin
+      mode_button_pin = SOC_GPIO_PIN_T1000_BUTTON;
+      pinMode(mode_button_pin, INPUT_PULLDOWN);
+      break;
+
+    case NRF52_ELECROW_TN_M1:
+      mode_button_pin = SOC_GPIO_PIN_M1_BUTTON1;
+      up_button_pin   = SOC_GPIO_PIN_M1_BUTTON2;
+      pinMode(mode_button_pin, INPUT_PULLUP);
+      pinMode(up_button_pin, INPUT);  // <<< was INPUT_PULLUP
+      break;
+
+    case NRF52_ELECROW_TN_M3:
+      mode_button_pin = SOC_GPIO_PIN_M3_BUTTON;
+      pinMode(mode_button_pin, INPUT_PULLUP);
+      break;
+
+    case NRF52_LILYGO_TECHO_REV_0:
+    case NRF52_LILYGO_TECHO_REV_1:
+    case NRF52_LILYGO_TECHO_REV_2:
+    case NRF52_LILYGO_TECHO_PLUS:
+    case NRF52_NORDIC_PCA10059:
+      up_button_pin   = SOC_GPIO_PIN_PAD;
+      pinMode(up_button_pin, INPUT);
+    default:
+      mode_button_pin = SOC_GPIO_PIN_BUTTON;
+      pinMode(mode_button_pin, (nRF52_board == NRF52_LILYGO_TECHO_REV_1 ? INPUT_PULLUP : INPUT));
       break;
   }
 
@@ -1580,9 +1626,10 @@ nRF52_WDT_fini();
 #endif
   }
 
+Serial.println("first beep");
 #if defined(USE_PWM_SOUND)
-  buzzerpin = SOC_GPIO_PIN_BUZZER;
-  tone(buzzerpin, 2800, 250);
+  if (buzzerpin != SOC_UNUSED_PIN)
+      tone(buzzerpin, 2800, 250);
 #endif
 
 #if 0
@@ -1655,7 +1702,7 @@ static void nRF52_post_init()
       nRF52_board == NRF52_ELECROW_TN_M1) {
 
       if (nRF52_board == NRF52_ELECROW_TN_M1)
-          digitalWrite(SOC_GPIO_LED_M1_RED, HIGH);    // LED_STATE_ON = LOW
+          digitalWrite(SOC_GPIO_LED_M1_RED, LOW);    // turn off
 
 #if 0
     char strbuf[32];
@@ -2178,6 +2225,58 @@ static void nRF52_fini(int reason)
 
 //}  // end of if (reason != SOFTRF_SHUTDOWN_CHARGE)
 
+  // mode_button_pin were also set up in bootup
+  // but for some reason not working at this point?
+#if 1
+  switch (nRF52_board)
+  {
+    case NRF52_SEEED_T1000E:
+    case NRF52_SEEED_X1:      // <<< same pin
+      mode_button_pin = SOC_GPIO_PIN_T1000_BUTTON;
+      pinMode(mode_button_pin, INPUT_PULLDOWN);
+      break;
+
+    case NRF52_ELECROW_TN_M1:
+      mode_button_pin = SOC_GPIO_PIN_M1_BUTTON1;
+      pinMode(mode_button_pin, INPUT_PULLUP);
+      break;
+
+    case NRF52_ELECROW_TN_M3:
+      mode_button_pin = SOC_GPIO_PIN_M3_BUTTON;
+      pinMode(mode_button_pin, INPUT_PULLUP);
+      break;
+
+    case NRF52_LILYGO_TECHO_REV_1:
+      mode_button_pin = SOC_GPIO_PIN_BUTTON;
+      pinMode(mode_button_pin, INPUT_PULLUP);
+      break;
+
+    //case NRF52_LILYGO_TECHO_REV_0:
+    //case NRF52_LILYGO_TECHO_REV_2:
+    //case NRF52_LILYGO_TECHO_PLUS:
+    //case NRF52_NORDIC_PCA10059:
+    default:
+      mode_button_pin = SOC_GPIO_PIN_BUTTON;
+      pinMode(mode_button_pin, INPUT);
+      break;
+  }
+#endif
+
+  // wait for button-press to end
+  delay(100);
+  while (digitalRead(mode_button_pin)
+          == ((nRF52_board == NRF52_SEEED_T1000E || nRF52_board == NRF52_SEEED_X1) ? HIGH : LOW)) {
+      int status_LED = SOC_GPIO_PIN_STATUS;      // red LED on T1000E, X1, M1 & M3
+      pinMode(status_LED, OUTPUT);
+      digitalWrite(status_LED, LED_STATE_ON);
+      delay(100);
+      digitalWrite(status_LED, 1-LED_STATE_ON);  // blink LED while waiting
+      pinMode(status_LED, INPUT);
+      delay(200);
+      nRF52_WDT_fini();       // resets the WDT timer
+  }
+
+  // turn off peripherals
   switch (nRF52_board)
   {
     case NRF52_LILYGO_TECHO_REV_0:
@@ -2424,11 +2523,16 @@ static void nRF52_fini(int reason)
           break;
       }
 
-      digitalWrite(SOC_GPIO_LED_M1_RED,  HIGH);
-      digitalWrite(SOC_GPIO_LED_M1_BLUE, HIGH);
+//Serial.println("turning off LEDs");
+      digitalWrite(SOC_GPIO_LED_M1_RED,     LOW);
+      //digitalWrite(SOC_GPIO_LED_M1_BLUE,    HIGH);  // one intentional flash
+      //delay(150);
+      digitalWrite(SOC_GPIO_LED_M1_BLUE,    LOW);
+      digitalWrite(SOC_GPIO_LED_M1_RED_PWR, LOW);
+      //delay(400);
 
       pinMode(SOC_GPIO_LED_M1_RED,       INPUT);
-      pinMode(SOC_GPIO_LED_M1_BLUE,      INPUT);
+      pinMode(SOC_GPIO_LED_M1_BLUE,      INPUT_PULLDOWN);   // just INPUT leaves the blue LED lit?
       pinMode(SOC_GPIO_LED_M1_RED_PWR,   INPUT);
 
       pinMode(SOC_GPIO_PIN_IO_M1_PWR,    INPUT);
@@ -2490,7 +2594,8 @@ static void nRF52_fini(int reason)
       pinMode(SOC_GPIO_LED_PCA10059_BLUE,   INPUT);
       pinMode(SOC_GPIO_LED_PCA10059_STATUS, INPUT);
       break;
-  }
+
+  }  // end of switch() turn off peripherals
 
   nRF52_WDT_fini();
 
@@ -2510,61 +2615,9 @@ if (reason != SOFTRF_SHUTDOWN_CHARGE) {
     pinMode(SOC_GPIO_PIN_SS, INPUT_PULLUP);
   }
 
-  pinMode(radio_pins.nss,  INPUT_PULLUP);
+  pinMode(radio_pins.nss,  INPUT_PULLUP);   // <<< redundant
   //pinMode(radio_pins.busy, INPUT);
   pinMode(radio_pins.rst,  INPUT);
-
-  // mode_button_pin was also set up in Button_setup()
-
-  switch (nRF52_board)
-  {
-    case NRF52_SEEED_T1000E:
-    case NRF52_SEEED_X1:      // <<< same pin
-//Serial.println("turning button pin off...");
-      mode_button_pin = SOC_GPIO_PIN_T1000_BUTTON;
-      pinMode(mode_button_pin, INPUT_PULLDOWN);
-      break;
-
-    case NRF52_ELECROW_TN_M1:
-      mode_button_pin = SOC_GPIO_PIN_M1_BUTTON1;
-      pinMode(mode_button_pin, INPUT_PULLUP);
-      break;
-
-    case NRF52_ELECROW_TN_M3:
-      mode_button_pin = SOC_GPIO_PIN_M3_BUTTON;
-      pinMode(mode_button_pin, INPUT_PULLUP);
-      break;
-
-    case NRF52_LILYGO_TECHO_REV_1:
-      mode_button_pin = SOC_GPIO_PIN_BUTTON;
-      pinMode(mode_button_pin, INPUT_PULLUP);
-      break;
-
-    //case NRF52_LILYGO_TECHO_REV_0:
-    //case NRF52_LILYGO_TECHO_REV_2:
-    //case NRF52_LILYGO_TECHO_PLUS:
-    //case NRF52_NORDIC_PCA10059:
-    default:
-      mode_button_pin = SOC_GPIO_PIN_BUTTON;
-      pinMode(mode_button_pin, INPUT);
-      break;
-  }
-
-  // pinMode(SOC_GPIO_PIN_PAD,    INPUT);
-
-  // wait for button-press to end
-  delay(100);
-  while (digitalRead(mode_button_pin)
-          == ((nRF52_board == NRF52_SEEED_T1000E || nRF52_board == NRF52_SEEED_X1) ? HIGH : LOW)) {
-      int status_LED = SOC_GPIO_PIN_STATUS;      // red LED on T1000E, X1 & M3
-      pinMode(status_LED, OUTPUT);
-      digitalWrite(status_LED, LED_STATE_ON);
-      delay(100);
-      digitalWrite(status_LED, 1-LED_STATE_ON);  // blink LED while waiting
-      pinMode(status_LED, INPUT);
-      delay(200);
-      nRF52_WDT_fini();       // resets the WDT timer
-  }
 
 #if defined(USE_TINYUSB)
   Serial1.end();
@@ -2648,7 +2701,7 @@ delay(100);
     break;
   }
 
-Serial.println("should never get here");
+//Serial.println("should never get here");
 
 #if 0
   //Serial.end();
@@ -2907,7 +2960,7 @@ static void nRF52_Buzzer_test(int var)
     tone(buzzerpin, 1040, 500); delay(1000);
     nRF52_Batt_beeps();
     noTone(buzzerpin);
-    pinMode(buzzerpin, INPUT);
+    pinMode(buzzerpin, nRF52_board == NRF52_SEEED_X1 ? INPUT_PULLDOWN : INPUT);
   }
 #endif /* USE_PWM_SOUND */
 }
@@ -2921,13 +2974,12 @@ extern midi::MidiInterface<BLEMidi> MIDI_BLE;
 static void nRF52_Sound_tone(int hz, uint8_t volume)
 {
 #if defined(USE_PWM_SOUND)
-  if (SOC_GPIO_PIN_BUZZER != SOC_UNUSED_PIN /* && volume != BUZZER_OFF */ ) {
+  if (buzzerpin != SOC_UNUSED_PIN /* && volume != BUZZER_OFF */ ) {
     if (hz > 0) {
-      tone(SOC_GPIO_PIN_BUZZER, hz, ALARM_TONE_MS);
+      tone(buzzerpin, hz, ALARM_TONE_MS);
     } else {
-      noTone(SOC_GPIO_PIN_BUZZER);
-      pinMode(SOC_GPIO_PIN_BUZZER, nRF52_board == NRF52_SEEED_X1 ?
-                                 INPUT_PULLDOWN : INPUT);
+      noTone(buzzerpin);
+      pinMode(buzzerpin, nRF52_board == NRF52_SEEED_X1 ? INPUT_PULLDOWN : INPUT);
     }
   }
 #endif /* USE_PWM_SOUND */
@@ -2961,8 +3013,9 @@ static void nRF52_Sound_tone(int hz, uint8_t volume)
 void noToneAC()
 {
 #if defined(USE_PWM_SOUND)
-  if (buzzerpin != SOC_UNUSED_PIN)
-      noTone(buzzerpin);
+  if (buzzerpin == SOC_UNUSED_PIN)  return;
+  noTone(buzzerpin);
+  pinMode(buzzerpin, nRF52_board == NRF52_SEEED_X1 ? INPUT_PULLDOWN : INPUT);
 #endif
 }
 void toneAC(unsigned long hz, uint8_t volume, unsigned long duration, uint8_t background)
@@ -3036,64 +3089,10 @@ static bool nRF52_EEPROM_begin(size_t size)
   return true;
 }
 
-#if 1
 static void nRF52_EEPROM_extension(int cmd)
 {
     // nothing to do
 }
-#else
-static void nRF52_EEPROM_extension(int cmd)
-{
-  uint8_t *raw = (uint8_t *) &ui_settings;
-
-  switch (cmd)
-  {
-    case EEPROM_EXT_STORE:
-      for (int i=0; i<sizeof(ui_settings_t); i++) {
-        EEPROM.write(sizeof(eeprom_t) + i, raw[i]);
-      }
-      return;
-    case EEPROM_EXT_DEFAULTS:
-      //ui_settings.adapter      = 0;
-      //ui_settings.connection   = 0;
-#if defined(DEFAULT_REGION_US)
-      ui_settings.units        = UNITS_IMPERIAL;
-#else
-      ui_settings.units        = UNITS_METRIC;
-#endif
-      ui_settings.zoom         = ZOOM_MEDIUM;
-      //ui_settings.protocol     = PROTOCOL_NMEA;
-      //ui_settings.baudrate     = 0;
-      //strcpy(ui->server, "");
-      //strcpy(ui->key,    "");
-      ui_settings.rotate       = ROTATE_0;
-      ui_settings.orientation  = DIRECTION_TRACK_UP;
-      ui_settings.adb          = DB_NONE;
-      ui_settings.epdidpref    = ID_TYPE;
-      ui_settings.viewmode     = VIEW_MODE_STATUS;
-      ui_settings.voice        = VOICE_OFF;
-      ui_settings.antighost    = ANTI_GHOSTING_OFF;
-      //ui_settings.filter       = TRAFFIC_FILTER_OFF;
-      ui_settings.power_save   = 0;
-      ui_settings.team         = 0;
-      break;
-    case EEPROM_EXT_LOAD:
-    default:
-      for (int i=0; i<sizeof(ui_settings_t); i++) {
-        raw[i] = EEPROM.read(sizeof(eeprom_t) + i);
-      }
-
-#if defined(USE_WEBUSB_SETTINGS) && !defined(USE_WEBUSB_SERIAL)
-
-      usb_web.setLandingPage(&landingPage);
-      usb_web.begin();
-
-#endif /* USE_WEBUSB_SETTINGS */
-
-      break;
-  }
-}
-#endif
 
 static void nRF52_SPI_begin()
 {
@@ -3809,11 +3808,10 @@ void handleEvent(AceButton* button, uint8_t eventType,
 
 #if defined(USE_EPAPER)
         if (up_button_pin != SOC_UNUSED_PIN && digitalRead(up_button_pin) == LOW)
-            //screen_saver = false;
-            screen_saver = true;
+            screen_saver = (ui->antighost != ANTI_GHOSTING_OFF);
         else
-            //screen_saver = true;
-            screen_saver = false;   // back to smiley face by default (if no touch)
+            screen_saver = (ui->antighost == ANTI_GHOSTING_OFF);
+        // screen_saver = true means blank screen rather than show sleepy face
 #endif
 
         // switch to red LED to indicate shutdown
@@ -3824,8 +3822,8 @@ void handleEvent(AceButton* button, uint8_t eventType,
         }
 
         if (nRF52_board == NRF52_ELECROW_TN_M1) {
-            digitalWrite(SOC_GPIO_LED_M1_RED,  LOW);
-            digitalWrite(SOC_GPIO_LED_M1_BLUE, HIGH);
+            digitalWrite(SOC_GPIO_LED_M1_RED,  HIGH);
+            digitalWrite(SOC_GPIO_LED_M1_BLUE, LOW);
         }
 
         if (nRF52_board == NRF52_ELECROW_TN_M3) {
@@ -3871,6 +3869,8 @@ void onUpButtonEvent() {
 
 static void nRF52_Button_setup()
 {
+  // button pins already set up in bootup
+#if 0
   switch (nRF52_board)
   {
     case NRF52_SEEED_T1000E:
@@ -3900,7 +3900,7 @@ static void nRF52_Button_setup()
 
   // Button(s) uses external pull up resistor.
   pinMode(mode_button_pin, nRF52_board == NRF52_LILYGO_TECHO_REV_1 ? INPUT_PULLUP   :
-                           nRF52_board == NRF52_ELECROW_TN_M1      ? INPUT_PULLUP   :
+                           nRF52_board == NRF52_ELECROW_TN_M1      ? INPUT_PULLUP   :  // M3 too?
                            nRF52_board == NRF52_SEEED_T1000E       ? INPUT_PULLDOWN :
                            nRF52_board == NRF52_SEEED_X1           ? INPUT_PULLDOWN :
                            INPUT);
@@ -3910,6 +3910,7 @@ static void nRF52_Button_setup()
       else
           pinMode(up_button_pin, INPUT);
   }
+#endif
 
   button_1.init(mode_button_pin, nRF52_board == NRF52_SEEED_T1000E ||
                                  nRF52_board == NRF52_SEEED_X1     ?

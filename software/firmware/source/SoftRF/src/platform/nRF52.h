@@ -49,7 +49,8 @@
 #if defined(LED_STATE_ON)
 #undef  LED_STATE_ON
 #endif /* LED_STATE_ON */
-#define LED_STATE_ON            (hw_info.model == SOFTRF_MODEL_CARD     || \
+#define LED_STATE_ON            (hw_info.model == SOFTRF_MODEL_HANDHELD || \
+                                 hw_info.model == SOFTRF_MODEL_CARD     || \
                                  hw_info.model == SOFTRF_MODEL_CARD_MK3  ? \
                                  HIGH : LOW)
 
@@ -449,14 +450,14 @@ struct rst_info {
 #define SOC_GPIO_PIN_CONS_M1_RX   _PINNUM(0,  9) // P0.09 , No NFC
 #define SOC_GPIO_PIN_CONS_M1_TX   _PINNUM(0, 10) // P0.10 , No NFC
 
-/* V1: L76K,same Rx/Tx as T-Echo uses ; V2: AG3352, reverted Rx/Tx */
+/* V1: L76K,same Rx/Tx as T-Echo uses ; V2: AG3352, reversed Rx/Tx */
 #define SOC_GPIO_PIN_GNSS_M1_RX   _PINNUM(1,  8) // P1.08 V2
 #define SOC_GPIO_PIN_GNSS_M1_TX   _PINNUM(1,  9) // P1.09 V2
 
 #define SOC_GPIO_PIN_GNSS_M1_PPS  _PINNUM(1,  0) // P1.00 - V1.5+, NC - V1.0
 #define SOC_GPIO_PIN_GNSS_M1_SW   _PINNUM(1,  1) // P1.01 V1
 #define SOC_GPIO_PIN_GNSS_M1_EN8  _PINNUM(1,  1) // P1.01 V2 active HIGH
-#define SOC_GPIO_PIN_GNSS_M1_WKE  _PINNUM(1,  2) // P1.02 V1
+#define SOC_GPIO_PIN_GNSS_M1_WKE  _PINNUM(1,  2) // P1.02 V1 - HIGH to enable GNSS
 #define SOC_GPIO_PIN_GNSS_M1_VER  _PINNUM(1,  2) // P1.02 LOW for V2 (AG3352)
 #define SOC_GPIO_PIN_GNSS_M1_RST  _PINNUM(1,  5) // P1.05 V1 - LOW, V2 - HIGH
 #define SOC_GPIO_PIN_GNSS_M1_RINT _PINNUM(0, 11) // P0.11 V2
@@ -495,8 +496,10 @@ struct rst_info {
 #define SOC_GPIO_PIN_M1_BUTTON2   _PINNUM(1, 10) // P1.10
 
 /* LED */
+// power indicator LED:
 #define SOC_GPIO_LED_M1_RED       _PINNUM(1,  6) // P1.06, active HIGH
 #define SOC_GPIO_LED_M1_RED_PWR   _PINNUM(1,  4) // P1.04
+// status LED:
 #define SOC_GPIO_LED_M1_BLUE      _PINNUM(0, 13) // P0.13, active HIGH
 /* NC ? */
 #define SOC_GPIO_LED_M1_1         _PINNUM(0, 14) // P0.14
@@ -781,6 +784,8 @@ void nRF52_charge_mode();
 bool nRF52_onExternalPower();
 
 #if defined(USE_PWM_SOUND)
+#define ALARM_TONE_HZ         2480 // seems to be the best value for 27 mm piezo buzzer
+#if 0
 #define SOC_GPIO_PIN_BUZZER   (nRF52_board == NRF52_SEEED_T1000E  ? SOC_GPIO_PIN_T1000_BUZZER : \
                                nRF52_board == NRF52_SEEED_X1      ? SOC_GPIO_PIN_X1_BUZZER    : \
                                nRF52_board == NRF52_ELECROW_TN_M1 ? SOC_GPIO_PIN_M1_BUZZER    : \
@@ -790,10 +795,7 @@ bool nRF52_onExternalPower();
                                hw_info.revision == 1 ? SOC_GPIO_PIN_TECHO_REV_1_DIO0 : \
                                hw_info.revision == 2 ? SOC_GPIO_PIN_TECHO_REV_2_DIO0 : \
                                SOC_UNUSED_PIN)
-
-#define ALARM_TONE_HZ         2480 // seems to be the best value for 27 mm piezo buzzer
-#else
-#define SOC_GPIO_PIN_BUZZER   SOC_UNUSED_PIN
+#endif
 #endif /* USE_PWM_SOUND */
 
 #define SOC_GPIO_PIN_EXT_PWR  (nRF52_board == NRF52_SEEED_T1000E  ? SOC_GPIO_PIN_T1000_CHG_PWR : \
