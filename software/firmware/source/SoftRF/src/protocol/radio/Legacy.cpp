@@ -455,10 +455,8 @@ bool latest_decode(void* buffer, container_t* this_aircraft, ufo_t* fop)
     fop->no_track  = pkt->no_track;
     if (settings->debug_flags & DEBUG_RELAY)  fop->no_track = 0;   // for testing
     fop->aircraft_type = pkt->aircraft_type;
-//Serial.printf("rcvd AC type: %d\n", fop->aircraft_type);
 
     int alt = descale(pkt->alt,12,1,0) - 1000;
-//Serial.printf("altitude: %d\n", alt);
     fop->altitude = (float) alt;        // was  - this_aircraft->geoid_separation;
 
     float ref_lat = this_aircraft->latitude;
@@ -473,7 +471,6 @@ bool latest_decode(void* buffer, container_t* this_aircraft, ufo_t* fop)
     ilat = (ilat - round_lat) & 0x0FFFFF;
     if (ilat >= 0x080000) ilat -= 0x100000;
     float lat = (float)((ilat + round_lat) * 52) * 1e-7f;
-//Serial.printf("latitude: %f\n", lat);
     fop->latitude = lat;
 
     int d = londiv((int)fabs(lat));
@@ -487,34 +484,25 @@ bool latest_decode(void* buffer, container_t* this_aircraft, ufo_t* fop)
     ilon = (ilon - round_lon) & 0x0FFFFF;
     if (ilon >= 0x080000) ilon -= 0x0100000;
     float lon = (float)((ilon + round_lon) * d) * 1e-7f;
-//Serial.printf("longitude: %f\n", lon);
     fop->longitude = lon;
 
     int32_t turnrate = descale(pkt->turnrate,6,2,1);
     fop->turnrate = 0.05 * (float)turnrate;   // hopefully deg/sec
-//Serial.printf("turnrate: %f deg/sec\n", fop->turnrate);
     fop->circling = (pkt->airborne == 3) ? (turnrate < 0 ? -1 : 1) : 0;
 
     int16_t speed10 = descale(pkt->speed,8,2,0);
-//Serial.printf("speed10: %d\n", speed10);           // speed, in units of tenths of meters per second
     fop->speed = (float)(1.0 / (10.0 * _GPS_MPS_PER_KNOT)) * (float)speed10;
-//Serial.printf("speed: %.1f knots\n", fop->speed);
 
     int vs10 = descale(pkt->vs,6,2,1);
     fop->vs = ((float) vs10) * (float)(_GPS_FEET_PER_METER * 6.0);
-//Serial.printf("VS10? %d\n", vs10);
 
     int course = ((((uint32_t)pkt->course) & 0x03FF) >> 1);    // course as degrees 0-360
     fop->course = (float) course;
-//Serial.printf("course: %d\n", course);
 
     //int gpsA = descale(pkt->gpsA,3,3,0) / 10;
-//Serial.printf("gpsA: 0x%X -> %d\n", pkt->gpsA, gpsA);
     //int gpsB = descale(pkt->gpsB,2,3,0) >> 2;
-//Serial.printf("gpsB: 0x%X -> %d\n", pkt->gpsB, gpsB);
 
     //int32_t unk8 = pkt->unk8;
-//Serial.printf("unk8: %d  %x\n", unk8, unk8);
 
 #if 0
     /* send received radio packet data out via NMEA for debugging */
@@ -522,8 +510,9 @@ bool latest_decode(void* buffer, container_t* this_aircraft, ufo_t* fop)
       if (settings->debug_flags & DEBUG_LEGACY) {
         /* fields interpreted in packet */
         snprintf_P(NMEABuffer, sizeof(NMEABuffer),
-          PSTR("$PSRFL,%ld,%06X,%.6f,%.6f,%.0f\r\n"),
-          timestamp, fop->addr, fop->latitude, fop->longitude, fop->altitude);
+          PSTR("$PSRFL,%ld,%ld,%d,%06X,%.6f,%.6f,%.0f\r\n"),
+          timestamp, fop->gnsstime_ms, fop->gnsstime_ms - ref_time_ms,
+          fop->addr, fop->latitude, fop->longitude, fop->altitude);
         NMEAOutD();
         /* mystery fields in packet */
         snprintf_P(NMEABuffer, sizeof(NMEABuffer),
@@ -678,7 +667,7 @@ bool legacy_decode(void *buffer, container_t *this_aircraft, ufo_t *fop) {
     for (int i=0; i < MAX_TRACKING_OBJECTS; i++) {
       if (Container[i].addr == fop->addr) {
         cip = &Container[i];
-        if (RF_last_crc != 0 && RF_last_crc == cip->last_crc) {
+        if ( /* RF_last_crc != 0 && */ RF_last_crc == cip->last_crc) {
           //Serial.println("duplicate packet");  // usually duplicated in 2nd time slot
           bool exempt = (Container[i].aircraft_type == AIRCRAFT_TYPE_UNKNOWN
                           && settings->altprotocol != RF_PROTOCOL_NONE
@@ -707,7 +696,9 @@ bool legacy_decode(void *buffer, container_t *this_aircraft, ufo_t *fop) {
     //uint32_t timestamp = (uint32_t) OurTime;
     uint32_t timestamp = (uint32_t) RF_time;   // incremented in RF.cpp 300 ms after PPS
     fop->timestamp = timestamp;
-    fop->gnsstime_ms = millis();
+    fop->gnsstime_ms = ref_time_ms;            // <<< was millis() - changed to PPS time
+    if (RF_time != OurTime)                    // in first 300 ms of each UTC second
+        fop->gnsstime_ms -= 1000;              // position is from the previous second
 
     if (pkt->msg_type == 2)
         return latest_decode(buffer, this_aircraft, fop);
@@ -887,36 +878,8 @@ bool legacy_decode(void *buffer, container_t *this_aircraft, ufo_t *fop) {
     //fop->fla_ew[0] = ((int16_t) pkt->ew[0]) << smult;
     //fop->fla_ew[1] = ((int16_t) pkt->ew[1]) << smult;
 
-#if 0
-    /* send received radio packet data out via NMEA for debugging */
-    if (settings->nmea_d || settings->nmea2_d) {
-      if (settings->debug_flags & DEBUG_LEGACY) {
-        int16_t ns[4], ew[4];
-        int i;
-        for (i=0; i<4; i++) {
-           ns[i] = ((int16_t) pkt->ns[i]) << smult;
-           ew[i] = ((int16_t) pkt->ew[i]) << smult;
-        }
-        snprintf_P(NMEABuffer, sizeof(NMEABuffer),
-          PSTR("$PSRFL,%06X,%ld,%.6f,%.6f,%.1f,%.1f,%.1f,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d\r\n"),
-          fop->addr, (int32_t)fop->gnsstime_ms /* - (int32_t)ThisAircraft.gnsstime_ms */,
-          fop->latitude, fop->longitude, fop->altitude,
-          course, turnrate, vs10, smult, fop->airborne, unk2,
-          ns[0], ns[1], ns[2], ns[3], ew[0], ew[1], ew[2], ew[3]);
-        NMEAOutD();
-        if (settings->debug_flags & DEBUG_DEEPER) {
-          /* also output the raw (but decrypted) packet as a whole, in hex */
-          snprintf_P(NMEABuffer, sizeof(NMEABuffer), PSTR("$PSRFB,%06X,%ld,%s\r\n"),
-            fop->addr, timestamp,
-            bytes2Hex((byte *)pkt, sizeof(legacy_packet_t)));
-          NMEAOutD();
-        }
-      }
-    }
-#else
-if (settings->nmea_d || settings->nmea2_d)
-Serial.println("decoded old FLARM protocol");
-#endif
+//if (settings->nmea_d || settings->nmea2_d)
+//Serial.println("decoded old FLARM protocol");
 
     return true;
 }
@@ -994,6 +957,8 @@ Serial.println(txt);
     return true;
 }
 
+static uint32_t cached_timestamp = 0;
+
 // fill in the data fields in the new 2024 protocol packet
 size_t latest_encode(void *pkt_buffer, container_t *aircraft)
 {
@@ -1002,7 +967,7 @@ size_t latest_encode(void *pkt_buffer, container_t *aircraft)
 
     uint32_t timestamp = (uint32_t) RF_time;   // incremented in RF.cpp 300 ms after PPS
 
-    // once in a while transmit a text message instead of position
+    // once in a while transmit a text message instead of position (in Slot 0)
     static uint32_t last_pflam_tx = 0;
     if (timestamp >= last_pflam_tx + 37) {
         if (pflam_encode(pkt)) {
@@ -1010,21 +975,6 @@ size_t latest_encode(void *pkt_buffer, container_t *aircraft)
             return (sizeof(latest_packet_t));
         }
     }
-
-#if 0
-    uint32_t now_ms = millis();
-    if (ref_time_ms > 0 && now_ms >= ref_time_ms + 1000) {
-      OurTime += 1;
-      ref_time_ms += 1000;
-    }
-    uint32_t timestamp = (uint32_t) OurTime;
-    if (now_ms < ref_time_ms + 300)
-        --timestamp;
-    if (timestamp != (uint32_t) RF_time) {
-Serial.printf("RF_time=%d but should be %d\r\n", (uint32_t) RF_time, timestamp);
-        return 0;
-    }
-#endif
 
     pkt->timebits = (timestamp & 0x0F);
 
@@ -1145,12 +1095,27 @@ Serial.printf("RF_time=%d but should be %d\r\n", (uint32_t) RF_time, timestamp);
     }
 #endif
 
+    if (RF_current_slot == 0 && aircraft == &ThisAircraft)
+        cached_timestamp = timestamp;   // reuse this encoded packet in Slot 1
+
     return (sizeof(latest_packet_t));
 }
 
 size_t legacy_encode(void *pkt_buffer, container_t *aircraft)
 {
     legacy_packet_t *pkt = (legacy_packet_t *) pkt_buffer;
+
+    uint32_t timestamp = (uint32_t) RF_time;   // incremented in RF.cpp 300 ms after PPS
+
+    if (RF_current_slot == 1 && cached_timestamp == timestamp
+     && aircraft == &ThisAircraft && pkt->addr == ThisAircraft.addr) {
+        // repeat exact same packet in Slot 1 as in Slot 0
+        // - assume the data is still intact within TxBuffer[] (addr verified)
+        //   - cached_timestamp could only be set within latest_encode() in Slot 0
+        //   - if a PFLAM message was sent then cached_timestamp was not set
+        // - encryption already done, but CRC will still be re-calculated
+        return (sizeof(latest_packet_t));
+    }
 
     pkt->addr = aircraft->addr;
 
@@ -1324,9 +1289,6 @@ Serial.println("encoding old FLARM protocol!?");
     pkt->parity = (pkt_parity & 0x01);
 
     /* encrypt packet */
-
-    //uint32_t timestamp = (uint32_t) aircraft->timestamp;
-    uint32_t timestamp = (uint32_t) RF_time;   // incremented in RF.cpp 300 ms after PPS
     make_key(key, timestamp , (pkt->addr << 8) & 0xffffff);
     uint32_t *wp = (uint32_t *) pkt_buffer;
     btea(wp+1, 5, key);
